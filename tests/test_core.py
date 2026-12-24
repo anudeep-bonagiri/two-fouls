@@ -1,0 +1,129 @@
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import numpy as np
+import pandas as pd
+import pytest
+from twofouls import core
+
+RAW = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "raw")
+
+
+def play(n, kind, period, secs, home, away, a1=None, a2=None, sub_in=None, sub_out=None, game=1):
+    return dict(game_id=game, game_play_number=n, type_text=kind, period_number=period,
+                start_game_seconds_remaining=secs, home_score=home, away_score=away,
+                athlete_id_1=a1, athlete_id_2=a2, home_team_id=10, away_team_id=20,
+                sub_in_player_id=sub_in, sub_out_player_id=sub_out)
+
+
+def box_row(athlete, starter=True, home_away="home", fouls=2, game=1):
+    return dict(game_id=game, athlete_id=athlete, athlete_display_name=f"P{athlete}", team_id=10 if home_away == "home" else 20,
+                team_location="T", opponent_team_id=20, minutes=30, fouls=fouls, starter=starter,
+                team_score=70, opponent_team_score=60, home_away=home_away)
+
+
+def small_game():
+    pbp = pd.DataFrame([
+        play(1, "PersonalFoul", 1, 2300, 2, 0, a1=1.0),
+        play(2, "PersonalFoul", 1, 2100, 5, 9, a1=1.0),                  # player 1: second foul, 15:00 left in half
+        play(3, "Substitution", 1, 2100, 5, 9, a1=1.0, sub_out=1.0),
+        play(4, "PersonalFoul", 1, 2000, 5, 9, a1=2.0),
+        play(5, "PersonalFoul", 1, 1900, 7, 9, a1=2.0),                  # player 2: second foul, plays on
+        play(6, "JumpShot", 1, 1500, 9, 9, a1=2.0),
+        play(7, "PersonalFoul", 1, 1300, 9, 11, a1=2.0),                 # player 2: third before half
+        play(8, "PersonalFoul", 1, 1250, 9, 11, a1=3.0),
+        play(9, "End Period", 1, 1200, 20, 15),
+        play(10, "Substitution", 2, 1200, 20, 15, a1=1.0, sub_in=1.0),
+        play(11, "PersonalFoul", 2, 900, 30, 30, a1=3.0),                # player 3: second foul is in the second half
+        play(-2, "PersonalFoul", 1, 2390, 0, 0, a1=4.0), play(-1, "PersonalFoul", 1, 2380, 0, 0, a1=4.0),  # bench player
+    ])
+    box = pd.DataFrame([box_row(1.0), box_row(2.0, fouls=4), box_row(3.0), box_row(4.0, starter=False)])
+    return pbp, box
+
+
+def test_second_foul_events_counts_only_first_half_starters():
+    ev = core.second_foul_events(*small_game()).set_index("athlete_id")
+    assert sorted(ev.index) == [1.0, 2.0]
+    assert ev.loc[1.0, "secs_left_in_half"] == 900
+    assert ev.loc[1.0, "margin_at_foul"] == -4
+    assert ev.loc[1.0, "margin_at_half"] == 5
+    assert ev.loc[1.0, "final_margin"] == 10
+
+
+def test_lineup_free_rule_and_third_foul():
+    ev = core.second_foul_events(*small_game()).set_index("athlete_id")
+    assert not ev.loc[1.0, "played_proxy"] and ev.loc[2.0, "played_proxy"]
+    assert ev.loc[2.0, "third_before_half"] and not ev.loc[1.0, "third_before_half"]
+
+
+def test_away_team_margin_is_flipped():
+    pbp, box = small_game()
+    box.loc[box.athlete_id == 1.0, "home_away"] = "away"
+    ev = core.second_foul_events(pbp, box).set_index("athlete_id")
+    assert ev.loc[1.0, "margin_at_foul"] == 4
+
+
+def test_on_intervals():
+    assert core.on_intervals([]) == [(0, 2400)]
+    assert core.on_intervals([(300, "out"), (1200, "in")]) == [(0, 300), (1200, 2400)]
+    assert core.on_intervals([(300, "in")]) is None                    # in while already on
+    assert core.on_intervals([(300, "out"), (400, "out")]) is None     # out while off
+    assert core.on_intervals([(300, "out"), (900, "in")], foul_elapsed=600) is None  # fouled while off
+    assert core.overlap([(0, 300), (1200, 2400)], 200, 1300) == 200
+
+
+def test_add_on_floor_and_chart():
+    pbp, box = small_game()
+    ev = core.add_on_floor(core.second_foul_events(pbp, box), pbp).set_index("athlete_id")
+    assert ev.loc[1.0, "clean"] and ev.loc[1.0, "on_secs_rest_of_half"] == 0
+    assert ev.loc[1.0, "on_secs_second_half"] == 1200
+    assert ev.loc[2.0, "on_secs_rest_of_half"] == 700
+    chart = core.floor_share_by_minute(ev.reset_index())
+    assert chart[4]["n"] == 0                  # before either second foul
+    assert chart[10]["share"] == 0.5           # one sat, one played
+    assert chart[25]["share"] == 1.0           # both back after halftime
+
+
+def test_habit_leaves_out_own_game():
+    ev = pd.DataFrame({"season": 2024, "team_id": 1, "played_proxy": [True, False, False, False, False, False, True]})
+    h = core.add_habit(ev, min_other=5).habit
+    assert h.iloc[0] == pytest.approx(1 / 6) and h.iloc[1] == pytest.approx(2 / 6)
+    assert core.add_habit(ev.head(4), min_other=5).habit.isna().all()
+
+
+def test_team_strength_leaves_out_own_game():
+    box = pd.DataFrame([
+        dict(game_id=1, team_id=1, opponent_team_id=2, team_score=80, opponent_team_score=70),
+        dict(game_id=1, team_id=2, opponent_team_id=1, team_score=70, opponent_team_score=80),
+        dict(game_id=2, team_id=1, opponent_team_id=2, team_score=60, opponent_team_score=66),
+        dict(game_id=2, team_id=2, opponent_team_id=1, team_score=66, opponent_team_score=60),
+    ])
+    s = core.team_strength(box).set_index(["game_id", "team_id"]).strength_gap
+    assert s.loc[(1, 1)] == -12 and s.loc[(2, 1)] == 20
+
+
+def test_iv_recovers_true_effect_when_naive_is_biased():
+    rng = np.random.default_rng(0)
+    n = 60000
+    z = rng.uniform(0, 1, n)            # coach habit
+    trust = rng.normal(0, 1, n)         # hidden: coach trusts this player tonight
+    d = (z + 0.5 * trust + rng.normal(0, 0.3, n) > 0.5).astype(float)
+    y = 2.0 * d + 3.0 * trust + rng.normal(0, 5, n)
+    X = np.ones((n, 1))
+    tau, _ = core.iv_effect(y, d, z, X)
+    assert abs(tau - 2.0) < 0.4
+    assert core.naive_effect(y, d, X) > 3.5
+
+
+def test_bootstrap_resamples_whole_clusters():
+    clusters = np.array(["a", "a", "b", "c", "c", "c"])
+    draws = core.bootstrap(lambda i: len(i), clusters, reps=50)
+    assert set(draws) <= {3, 4, 5, 6, 7, 8, 9} and len(set(draws)) > 1
+
+
+@pytest.mark.skipif(not os.path.exists(f"{RAW}/play_by_play_2024.parquet"), reason="raw 2024 season not downloaded")
+def test_real_game_indiana_purdue_2024():
+    pbp, box = core.load_season(RAW, 2024)
+    ev = core.second_foul_events(pbp[pbp.game_id == 401600335], box[box.game_id == 401600335])
+    r = ev[ev.athlete_display_name == "Mackenzie Mgbako"].iloc[0]
+    assert r.secs_left_in_half == 930 and r.margin_at_foul == -2
+    assert not r.played_proxy and r.final_margin == -21 and r.final_fouls == 2

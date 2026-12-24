@@ -236,3 +236,20 @@ def bootstrap(fn, clusters, reps=300, seed=7):
         idx = np.concatenate([order[bounds[c]:bounds[c + 1]] for c in pick])
         draws.append(fn(idx))
     return np.array(draws)
+
+
+def placebo_design(ev):
+    """Same test pointed at the past: the margin the team had built before the
+    second foul. Playing on afterwards cannot cause it, so a clear effect here
+    means coach habit is tied to something else about the team."""
+    e = ev.dropna(subset=["habit", "strength_gap", "final_margin", "margin_at_foul"])
+    y = e.margin_at_foul.to_numpy(float)
+    d = e.played_proxy.to_numpy(float)
+    z = e.habit.to_numpy(float)
+    X = np.column_stack([
+        np.ones(len(e)),
+        (e.strength_gap * (GAME - e.foul_secs) / GAME).to_numpy(float),
+        (e.secs_left_in_half / HALF).to_numpy(float),
+    ])
+    clusters = (e.season.astype(str) + "_" + e.team_id.astype(str)).to_numpy()
+    return y, d, z, X, clusters
