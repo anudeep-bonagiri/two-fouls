@@ -121,7 +121,7 @@ export default function Page() {
             Leaving him in <Effect v={all.effect} lo={all.lo} hi={all.hi} verbs={["cost his team", "gained his team"]} /> by the final buzzer, across <B>{num(all.n)}</B>&nbsp;cases, {train[0]} to {train[train.length - 1]}.
           </p>
           <p className="sub">
-            Checked on {bt.season}, a season the model never saw: it <Effect v={bt.model.all.effect} lo={bt.model.all.lo} hi={bt.model.all.hi} verbs={["cost", "gained"]} />. {zero ? "That range includes zero, so the size of the cost is not proven." : "That range does not include zero."}
+            The same check run on {bt.season} alone: it <Effect v={bt.model.all.effect} lo={bt.model.all.lo} hi={bt.model.all.hi} verbs={["cost", "gained"]} />. {zero ? "That range includes zero, so the size of the cost is not proven." : "That range does not include zero."}
           </p>
         </div>
         <BenchBoard data={minutes} costs={model.model.buckets} m={minute} onMinute={setMinute} />
@@ -149,7 +149,7 @@ export default function Page() {
               </p>
             </div>
             <p className="small">
-              On the <B>{bt.season}</B> season the model never saw, the same check over all cases <Effect v={bt.model.all.effect} lo={bt.model.all.lo} hi={bt.model.all.hi} verbs={["shows a cost of", "shows a gain of"]} />.{zero ? " That range includes zero. Read the call as about right, or no different." : ""}
+              Run again on the <B>{bt.season}</B> season alone, the same check over all cases <Effect v={bt.model.all.effect} lo={bt.model.all.lo} hi={bt.model.all.hi} verbs={["shows a cost of", "shows a gain of"]} />.{zero ? " That range includes zero. Read the call as about right, or no different." : ""}
             </p>
             <div className="controls">
               <Strip label="Time left in the half" min={30} max={1170} step={30} value={secs} onChange={setSecs} text={`${clock(secs)} left`} />
@@ -250,7 +250,7 @@ export default function Page() {
                   <td><N>{pts(all.naive)}</N><span className="rng"><Rng lo={all.naive_lo} hi={all.naive_hi} /></span></td>
                 </tr>
                 <tr>
-                  <td>Season the model never saw ({bt.season})</td>
+                  <td>{bt.season} season alone</td>
                   <td><N>{pts(bt.model.all.effect)}</N><span className="rng"><Rng lo={bt.model.all.lo} hi={bt.model.all.hi} /></span></td>
                   <td><N>{pts(bt.model.all.naive)}</N><span className="rng"><Rng lo={bt.model.all.naive_lo} hi={bt.model.all.naive_hi} /></span></td>
                 </tr>

@@ -16,7 +16,7 @@ Setup: `uv venv .venv && uv pip install --python .venv/bin/python pandas pyarrow
 
 1. The share of two-foul starters on the floor in each minute of the game, with the jump at halftime.
 2. One real moment: Indiana vs Purdue, January 16, 2024, with sit and play as expected final margin, each with a range.
-3. The coach habit model next to the simple comparison, and the result on the 2026 season, which the model never saw.
+3. The coach habit model next to the simple comparison, and the result of the same check run on the 2026 season alone.
 
 ## What is not built
 
