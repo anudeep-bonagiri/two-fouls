@@ -28,3 +28,5 @@ data/
 .pytest_cache/
 .next/
 out/
+docs/inspo/
+docs/style.json
