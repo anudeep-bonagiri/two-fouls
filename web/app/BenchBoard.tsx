@@ -1,76 +1,87 @@
 "use client";
-import Chair from "./Chair";
 
 export type Minute = { minute: number; share: number; n: number };
+export type Cost = { min_secs: number; max_secs: number; effect: number; lo: number; hi: number };
 
-// Lamps light in one fixed shuffled order, so the same lamps stay lit as the count moves.
-const ORDER = (() => {
-  let s = 2;
-  const rnd = () => {
-    s = (s + 0x6d2b79f5) | 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-  const a = Array.from({ length: 100 }, (_, i) => i);
-  for (let i = 99; i > 0; i--) {
-    const j = Math.floor(rnd() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  const rank = new Array<number>(100);
-  a.forEach((lamp, k) => (rank[lamp] = k));
-  return rank;
-})();
+const one = (v: number) => Math.abs(v).toFixed(1);
 
-export default function BenchBoard({ data, m, onMinute, onMethods }: { data: Minute[]; m: number; onMinute: (m: number) => void; onMethods: () => void }) {
+const GAP = 8;
+
+export default function BenchBoard({ data, costs, m, onMinute }: { data: Minute[]; costs: Cost[]; m: number; onMinute: (m: number) => void }) {
   const first = data[0].minute;
   const last = data[data.length - 1].minute;
   const row = data.find((r) => r.minute === m)!;
   const lit = Math.round(row.share * 100);
   const half = m < 20 ? 1 : 2;
-  const clock = `${(half === 1 ? 20 : 40) - m}:00`;
-  const at = (v: number) => `${((v - first) / (last - first)) * 100}%`;
+  const nth = half === 1 ? "1st" : "2nd";
+  const mins = (half === 1 ? 20 : 40) - m;
+  const clock = `${mins}:00`;
+  // The strip leaves a gap of GAP empty steps at halftime, so the handle never sits on the halftime mark.
+  const pos = (v: number) => (v < 20 ? v : v + GAP);
+  const at = (v: number) => `${((v - first) / (last + GAP - first)) * 100}%`;
+  const mid = 19.5 + GAP / 2;
+  const fromPos = (v: number) => (v < 20 ? v : v >= 20 + GAP ? v - GAP : v < mid ? 19 : 20);
+  const step = (d: number) => onMinute(Math.min(last, Math.max(first, m + d)));
+  // The points model covers a second foul in the first half only, in three clock bands.
+  const cost = half === 1 ? costs.find((c) => mins * 60 >= c.min_secs && mins * 60 < c.max_secs) : undefined;
+  const lost = cost ? cost.effect < 0 : true;
+  const range = cost ? (cost.hi <= 0 ? `${one(cost.hi)} to ${one(cost.lo)}` : cost.lo >= 0 ? `${one(cost.lo)} to ${one(cost.hi)}` : `from ${one(cost.lo)} lost to ${one(cost.hi)} gained`) : "";
 
   return (
     <div className="stage">
       <div className="readout" aria-hidden="true">
-        <div><span className="cap">Half</span><span className="n">{half}</span></div>
-        <div><span className="cap">Clock</span><span className="n">{clock.split(":")[0]}<span className="pt co">:</span>00</span></div>
-        <div><span className="cap">On floor</span><span className="n">{lit}%</span></div>
+        <div><span className="cap">Left in <br />{nth} half</span><span className="n">{mins}<span className="pt co">:</span>00</span></div>
+        <div><span className="cap">Starters <br />on floor</span><span className="n">{lit}%</span></div>
+        <div>
+          <span className="cap">Points {lost ? "lost" : "gained"} <br />playing on</span>
+          {cost ? <span className="n">{one(cost.effect).split(".")[0]}<span className="pt">.</span>{one(cost.effect).split(".")[1]}</span> : <span className="n off">--</span>}
+        </div>
       </div>
       <div className="well">
-        <svg viewBox="0 0 400 100" role="img" aria-label={`${lit} of 100 lamps lit. Half ${half}, ${clock} on the clock.`}>
-          {ORDER.map((rank, i) => (
-            <circle key={i} cx={10 + 20 * (i % 20)} cy={10 + 20 * Math.floor(i / 20)} r={7.6} fill={rank < lit ? "var(--amber)" : "var(--unlit)"} />
+        <svg viewBox="0 0 400 100" role="img" aria-label={`${lit} of 100 lamps lit. ${clock} left in the ${nth} half.`}>
+          {/* Lamps fill column by column from the left, so the lit block reads as a bar. */}
+          {Array.from({ length: 100 }, (_, i) => (
+            <circle key={i} cx={10 + 20 * (i % 20)} cy={10 + 20 * Math.floor(i / 20)} r={7.6} fill={(i % 20) * 5 + Math.floor(i / 20) < lit ? "var(--amber)" : "var(--unlit)"} />
           ))}
         </svg>
       </div>
       <p className="lampnote">
-        Each lamp is 1% of starters with two fouls. Lit means on the floor. This minute counts {row.n.toLocaleString("en-US")} starters.
+        Each lamp is 1% of starters with two fouls. Lit is on the floor, dark is sitting. {row.n.toLocaleString("en-US")} starters this minute.
       </p>
       <div className="strip">
         <div className="ticks">
-          {data.map((r) => <i key={r.minute} style={{ left: at(r.minute) }} />)}
-          <i className="half" style={{ left: at(19.5) }} />
+          {data.map((r) => <i key={r.minute} style={{ left: at(pos(r.minute)) }} />)}
+          <i className="half" style={{ left: at(mid) }} />
         </div>
         <input
-          type="range" min={first} max={last} step={1} value={m}
-          onChange={(e) => onMinute(+e.target.value)}
+          type="range" min={first} max={last + GAP} step={1} value={pos(m)}
+          onChange={(e) => onMinute(fromPos(+e.target.value))}
+          onKeyDown={(e) => {
+            const d = e.key === "ArrowRight" || e.key === "ArrowUp" ? 1 : e.key === "ArrowLeft" || e.key === "ArrowDown" ? -1 : 0;
+            if (d) { e.preventDefault(); step(d); }
+          }}
           aria-label="Game clock, one step per minute"
-          aria-valuetext={`Half ${half}, ${clock} left, ${lit}% of two-foul starters on the floor`}
+          aria-valuetext={`${clock} left in the ${nth} half, ${lit}% of two-foul starters on the floor`}
         />
       </div>
       <div className="halves cap" aria-hidden="true">
         <span style={{ left: 0 }}>1st half</span>
-        <span className="mid" style={{ left: at(19.5) }}>Halftime</span>
+        <span className="mid" style={{ left: at(mid) }}>Halftime</span>
         <span style={{ right: 0 }}>2nd half</span>
       </div>
-      <p className="hint">Drag past halftime</p>
-      <div className="foot">
-        <div>
-          <p className="links">Two Fouls. <a href="#methods" onClick={onMethods}>Methods and limits</a></p>
-        </div>
-        <Chair pose={half === 1 ? "sit" : "shut"} size={64} />
+      <p className="hint">{half === 1 ? "Drag past halftime to watch them come back." : "Drag back before halftime to watch them sit."}</p>
+      <div className="take" aria-live="polite">
+        {half === 1 ? (
+          <>
+            <p>With {clock} left in the 1st half, <b>{100 - lit}%</b> of two-foul starters are sitting.</p>
+            {cost && <p className="then">A starter who picks up his second foul here and plays on {lost ? "costs" : "gains"} his team <b>{one(cost.effect)}&nbsp;points</b> by the final buzzer <span className="nb">({range})</span>.</p>}
+          </>
+        ) : (
+          <>
+            <p>With {clock} left in the 2nd half, <b>{lit}%</b> of two-foul starters are on the floor.</p>
+            <p className="then">They still have two fouls. Only the half changed. The points estimate covers first-half calls only.</p>
+          </>
+        )}
       </div>
     </div>
   );

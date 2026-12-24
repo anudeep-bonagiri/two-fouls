@@ -25,18 +25,26 @@ function paths(b: Bucket, secsLeft: number, margin: number, gap: number) {
   };
 }
 
-const pts = (v: number) => (v > 0 ? "+" : "") + v.toFixed(1);
+// Signed points with a true minus sign. The lamp font has no minus, so lamp readouts swap it back to a hyphen.
+const pts = (v: number) => { const t = Math.abs(v).toFixed(1); return (+t === 0 ? "" : v > 0 ? "+" : "\u2212") + t; };
+const one = (v: number) => Math.abs(v).toFixed(1);
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 const pc = (v: number) => `${Math.round(v * 100)}%`;
 const num = (v: number) => v.toLocaleString("en-US");
 
-// Every number on the page is set in lamp type.
+// Lamp type is for scoreboard readouts only. Numbers inside sentences are set in the body font, bold.
 // The font's own point and colon read as plus signs at small sizes, so those two are drawn as single lamps.
-const lamps = (t: string) => t.split(/([.:])/).map((x, i) => (x === "." ? <span key={i} className="pt">.</span> : x === ":" ? <span key={i} className="pt co">:</span> : x));
+const lamps = (t: string) => t.replace("\u2212", "-").split(/([.:])/).map((x, i) => (x === "." ? <span key={i} className="pt">.</span> : x === ":" ? <span key={i} className="pt co">:</span> : x));
 const N = ({ children, className = "n" }: { children: React.ReactNode; className?: string }) => (
   <span className={className}>{Children.map(children, (ch) => (typeof ch === "string" || typeof ch === "number" ? lamps(String(ch)) : ch))}</span>
 );
-const Rng = ({ lo, hi }: { lo: number; hi: number }) => <span style={{ whiteSpace: "nowrap" }}><N>{pts(lo)}</N><span className="to"> to </span><N>{pts(hi)}</N></span>;
+const B = ({ children }: { children: React.ReactNode }) => <b className="nb">{children}</b>;
+const Rng = ({ lo, hi }: { lo: number; hi: number }) => <span className="nb">{pts(lo)}&nbsp;to&nbsp;{pts(hi)}</span>;
+// The effect of playing on, said as points lost or gained so nobody has to decode a negative.
+function Effect({ v, lo, hi, verbs }: { v: number; lo: number; hi: number; verbs: [string, string] }) {
+  const range = hi <= 0 ? `${one(hi)} to ${one(lo)}` : lo >= 0 ? `${one(lo)} to ${one(hi)}` : `from a ${one(lo)} point cost to a ${one(hi)} point gain`;
+  return <>{v < 0 ? verbs[0] : verbs[1]} <B>{one(v)}&nbsp;points</B> {lo < 0 && hi > 0 ? <>({range})</> : <span className="nb">({range})</span>}</>;
+}
 
 function PathBars({ sit, play }: { sit: Path; play: Path }) {
   const lo = Math.floor(Math.min(sit.lo, play.lo, 0) - 1);
@@ -68,7 +76,7 @@ function PathBars({ sit, play }: { sit: Path; play: Path }) {
 function Strip({ label, min, max, step, value, onChange, text }: { label: string; min: number; max: number; step: number; value: number; onChange: (v: number) => void; text: string }) {
   return (
     <label>
-      <span className="cap">{label}</span><N>{text}</N>
+      <span className="cap">{label}</span><b className="val">{text}</b>
       <span className="strip slim" style={{ display: "block" }}>
         <span className="ticks" />
         <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(+e.target.value)} aria-valuetext={text} />
@@ -96,48 +104,55 @@ export default function Page() {
   const pose: Pose = b.hi < 0 ? "sit" : b.lo > 0 ? "play" : "close";
   const isCard = secs === c.secs_left_in_half && margin === c.margin_at_foul;
   const last = c.player.split(" ").pop();
-  const score = margin === 0 ? "tied" : margin > 0 ? `up ${margin}` : `down ${-margin}`;
+  const score = margin === 0 ? "tied" : margin > 0 ? `leading by ${margin}` : `trailing by ${-margin}`;
+  const zero = bt.model.all.lo < 0 && bt.model.all.hi > 0;
   const day = new Date(`${c.date}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
   return (
     <main>
+      <header className="top wrap">
+        <Chair pose={minute < 20 ? "sit" : "shut"} size={34} />
+        <span>Two Fouls</span>
+      </header>
       <section className="first wrap">
         <div className="lede">
-          <h1><span>We tried to</span> <span>prove the two-foul</span> <span>bench wrong<span className="pt">.</span></span></h1>
+          <h1><span>Sitting a starter</span> <span>with two fouls</span> <span>looks right<span className="pt">.</span></span></h1>
           <p className="sub">
-            Across <N>{num(all.n)}</N> two-foul moments from <N>{train[0]}</N> to <N>{train[train.length - 1]}</N>, playing on was worth <N>{pts(all.effect)}</N> points by the final buzzer (<Rng lo={all.lo} hi={all.hi} />). On the <N>{bt.season}</N> season the model never saw: <N>{pts(bt.model.all.effect)}</N> (<Rng lo={bt.model.all.lo} hi={bt.model.all.hi} />). Sitting him looks about right, or no different.
+            Leaving him in <Effect v={all.effect} lo={all.lo} hi={all.hi} verbs={["cost his team", "gained his team"]} /> by the final buzzer, across <B>{num(all.n)}</B>&nbsp;cases, {train[0]} to {train[train.length - 1]}.
           </p>
-          <div className="chair-left"><Chair pose={minute < 20 ? "sit" : "shut"} size={104} /></div>
+          <p className="sub">
+            Checked on {bt.season}, a season the model never saw: it <Effect v={bt.model.all.effect} lo={bt.model.all.lo} hi={bt.model.all.hi} verbs={["cost", "gained"]} />. {zero ? "That range includes zero, so the size of the cost is not proven." : "That range does not include zero."}
+          </p>
         </div>
-        <BenchBoard data={minutes} m={minute} onMinute={setMinute} onMethods={() => { if (methods.current) methods.current.open = true; }} />
+        <BenchBoard data={minutes} costs={model.model.buckets} m={minute} onMinute={setMinute} />
       </section>
 
       <div className="below wrap">
         <section className="band" id="game">
+          <h2>One real case: {c.team} vs {c.opponent}, {day}</h2>
           <div className="statrow" aria-label={`${c.player}, ${2} fouls, ${clock(secs)} left in the first half, ${score}`}>
-            <div><span className="cap">Plyr</span><N>{last}</N></div>
-            <div><span className="cap">Fls</span><N>2</N></div>
-            <div><span className="cap">1st half</span><N>{clock(secs)}</N></div>
-            <div><span className="cap">{margin === 0 ? "Tied" : margin > 0 ? "Up" : "Down"}</span><N>{Math.abs(margin)}</N></div>
+            <div><span className="cap">Player</span><span className="name">{last}</span></div>
+            <div><span className="cap">Fouls</span><N>2</N></div>
+            <div><span className="cap">Left in <br />1st half</span><N>{clock(secs)}</N></div>
+            <div><span className="cap">{margin === 0 ? "Score" : margin > 0 ? "Leading by" : "Trailing by"}</span>{margin === 0 ? <span className="name">Tied</span> : <N>{Math.abs(margin)}</N>}</div>
           </div>
           <div className="narrow">
-            <h2>{c.team} vs {c.opponent}, {day}</h2>
             <p>
-              {c.player} picks up his second foul with <N>{clock(c.secs_left_in_half)}</N> left in the first half. {c.team} trails by <N>{-c.margin_at_foul}</N>. Expected final margin for {c.team}, each way:
+              {c.player} picks up his second foul with <B>{clock(c.secs_left_in_half)}</B> left in the first half. {c.team} trails by <B>{-c.margin_at_foul}</B>. Expected final margin for {c.team}, each way:
             </p>
             <PathBars sit={p.sit} play={p.play} />
             <div className="verdict">
               <Chair pose={pose} size={72} />
               <p>
                 <span className="call">{verdict}</span>
-                Playing him on is worth <N>{pts(b.coef[0])}</N> points (<Rng lo={b.lo} hi={b.hi} />) by the final buzzer.
+                Playing him on <Effect v={b.coef[0]} lo={b.lo} hi={b.hi} verbs={["costs", "gains"]} /> by the final buzzer.
               </p>
             </div>
             <p className="small">
-              On the <N>{bt.season}</N> season the model never saw, the same number for all moments is <N>{pts(bt.model.all.effect)}</N> (<Rng lo={bt.model.all.lo} hi={bt.model.all.hi} />). That range includes zero. Read the call as about right, or no different.
+              On the <B>{bt.season}</B> season the model never saw, the same check over all cases <Effect v={bt.model.all.effect} lo={bt.model.all.lo} hi={bt.model.all.hi} verbs={["shows a cost of", "shows a gain of"]} />.{zero ? " That range includes zero. Read the call as about right, or no different." : ""}
             </p>
             <div className="controls">
-              <Strip label="Time left in the half" min={30} max={1170} step={30} value={secs} onChange={setSecs} text={clock(secs)} />
+              <Strip label="Time left in the half" min={30} max={1170} step={30} value={secs} onChange={setSecs} text={`${clock(secs)} left`} />
               <Strip label="Score" min={-20} max={20} step={1} value={margin} onChange={setMargin} text={score} />
             </div>
             {!isCard && (
@@ -149,7 +164,7 @@ export default function Page() {
             <details>
               <summary>How to read the bars and the call</summary>
               <div className="small">
-                <p>The call uses the range on the gap between the two bars. If that range includes zero the tool says too close to call. Ranges are 90% ranges for the average outcome in this spot, not for one game. This estimate is for games with {b.label}, from <N>{num(b.n)}</N> two-foul starters.</p>
+                <p>The call uses the range on the gap between the two bars. If that range includes zero the tool says too close to call. Ranges are 90% ranges for the average outcome in this spot, not for one game. This estimate is for games with {b.label}, from <B>{num(b.n)}</B> two-foul starters.</p>
               </div>
             </details>
           </div>
@@ -173,12 +188,12 @@ export default function Page() {
           </div>
           <div className="narrow">
             <p>
-              He sat until halftime. {c.team} went from down <N>{-c.margin_at_foul}</N> to down <N>{-c.margin_at_half}</N> at the half and lost by <N>{-c.final_margin}</N>. He finished the game with <N>{c.final_fouls}</N> fouls.
+              He sat until halftime. {c.team} went from down <B>{-c.margin_at_foul}</B> to down <B>{-c.margin_at_half}</B> at the half and lost by <B>{-c.final_margin}</B>. He finished the game with <B>{c.final_fouls}</B> fouls.
             </p>
             <details>
               <summary>One game is one game</summary>
               <div className="small">
-                <p>The model says that across <N>{num(model.events_in_model)}</N> such moments, teams whose coaches usually play on did slightly worse than teams whose coaches usually sit. That season {c.team} played a two-foul starter on before halftime in <N>{c.team_played_on}</N> of <N>{c.team_events}</N> cases. There are no substitution records for <N>2024</N>, so sat here means he was not named in any play between the foul and halftime.</p>
+                <p>The model says that across <B>{num(model.events_in_model)}</B> such moments, teams whose coaches usually play on did slightly worse than teams whose coaches usually sit. That season {c.team} played a two-foul starter on before halftime in <B>{c.team_played_on}</B> of <B>{c.team_events}</B> cases. There are no substitution records for <B>2024</B>, so sat here means he was not named in any play between the foul and halftime.</p>
               </div>
             </details>
           </div>
@@ -193,18 +208,18 @@ export default function Page() {
                 <div><span className="cap">Season</span><N>{of.fouls_per_40_season.toFixed(1)}</N><span className="unit">the same players, all minutes</span></div>
                 <div><span className="cap">{last}</span><N>{c.season_fouls_per_40.toFixed(1)}</N><span className="unit">his season, all minutes</span></div>
               </div>
-              <p className="small">Fouls per <N>40</N> minutes. A per-player rate with two fouls is not built yet.</p>
+              <p className="small">Fouls per <B>40</B> minutes. A per-player rate with two fouls is not built yet.</p>
               <h3>Third foul before halftime, for those who played on</h3>
               <ul className="list">
                 {of.third_foul_if_played.map((t) => (
-                  <li key={t.label}><N>{pc(t.third_before_half)}</N><span>{t.label} (<N>{num(t.n)}</N> players)</span></li>
+                  <li key={t.label}><N>{pc(t.third_before_half)}</N><span>{t.label} (<B>{num(t.n)}</B> players)</span></li>
                 ))}
               </ul>
             </div>
             <div>
               <h2>How much does the team lose with his backup on?</h2>
               <p>Not built yet. It needs the full five players on the floor for each team, and that is the next build step.</p>
-              <p className="small">So the bars above do not yet know this player or his backup. They know the clock, the score, the two teams and how coaches like his have fared. The size of the effect is not proven: on <N>{bt.season}</N> the range includes zero.</p>
+              <p className="small">So the bars above do not yet know this player or his backup. They know the clock, the score, the two teams and how coaches like his have fared. The size of the effect is not proven: on <B>{bt.season}</B> the range includes zero.</p>
             </div>
           </div>
         </section>
@@ -242,19 +257,22 @@ export default function Page() {
               </tbody>
             </table>
             <p>
-              In <N>{bt.season}</N>, <N>{num(bt.benched)}</N> starters were benched until halftime after a second foul. <N>{num(bt.benched_three_or_fewer)}</N> of them (<N>{pc(bt.benched_three_or_fewer / bt.benched)}</N>) finished with three fouls or fewer, and <N>{num(bt.benched_fouled_out)}</N> (<N>{pc(bt.benched_fouled_out / bt.benched)}</N>) fouled out. Of the <N>{num(bt.played_on)}</N> who played on, <N>{num(bt.played_on_fouled_out)}</N> (<N>{pc(bt.played_on_fouled_out / bt.played_on)}</N>) fouled out.
+              In <B>{bt.season}</B>, <B>{num(bt.benched)}</B> starters were benched until halftime after a second foul. <B>{num(bt.benched_three_or_fewer)}</B> of them (<B>{pc(bt.benched_three_or_fewer / bt.benched)}</B>) finished with three fouls or fewer, and <B>{num(bt.benched_fouled_out)}</B> (<B>{pc(bt.benched_fouled_out / bt.benched)}</B>) fouled out. Of the <B>{num(bt.played_on)}</B> who played on, <B>{num(bt.played_on_fouled_out)}</B> (<B>{pc(bt.played_on_fouled_out / bt.played_on)}</B>) fouled out.
             </p>
             <details id="methods" ref={methods}>
               <summary>Methods and limits</summary>
               <div className="small">
-                <p>Check on the method: the same model pointed at the margin before the foul, which playing on cannot cause, gives <N>{pts(model.model.placebo.effect)}</N> (<Rng lo={model.model.placebo.lo} hi={model.model.placebo.hi} />).</p>
-                <p>The bench board: share of two-foul starters on the floor in each minute after their second foul. <N>{num(of.clean)}</N> starters in the {of.seasons.join(" and ")} seasons, from games with substitution records. <N>{of.dropped_unclean}</N> more were dropped because their substitution records did not add up. Over the whole stretch they were on the floor for <N>{pc(of.share_of_rest_of_first_half_played)}</N> of the time left before halftime and <N>{pc(of.share_of_second_half_played)}</N> of the second half. Nothing about the player changes at the break.</p>
-                <p>Limits: for seasons before <N>2025</N> a starter counts as played if he is named in any play between his second foul and halftime. That rule agrees with substitution records <N>{pc(of.proxy_agreement)}</N> of the time. Coach habit may still be tied to things the model does not see, such as bench depth. The under <N>5</N> minutes row is far from the simple comparison and that gap is not explained. Men&apos;s games only.</p>
+                <p>Check on the method: the same model pointed at the margin before the foul, which playing on cannot cause, gives <B>{pts(model.model.placebo.effect)}</B> (<Rng lo={model.model.placebo.lo} hi={model.model.placebo.hi} />).</p>
+                <p>The bench board: share of two-foul starters on the floor in each minute after their second foul. <B>{num(of.clean)}</B> starters in the {of.seasons.join(" and ")} seasons, from games with substitution records. <B>{of.dropped_unclean}</B> more were dropped because their substitution records did not add up. Over the whole stretch they were on the floor for <B>{pc(of.share_of_rest_of_first_half_played)}</B> of the time left before halftime and <B>{pc(of.share_of_second_half_played)}</B> of the second half. Nothing about the player changes at the break.</p>
+                <p>Limits: for seasons before <B>2025</B> a starter counts as played if he is named in any play between his second foul and halftime. That rule agrees with substitution records <B>{pc(of.proxy_agreement)}</B> of the time. Coach habit may still be tied to things the model does not see, such as bench depth. The under <B>5</B> minutes row is far from the simple comparison and that gap is not explained. Men&apos;s games only.</p>
                 <p>Data: {model.source}. Seasons {model.seasons.join(", ")}.</p>
               </div>
             </details>
           </div>
         </section>
+        <footer className="foot">
+          <span>Two Fouls.</span> <a href="#methods" onClick={() => { if (methods.current) methods.current.open = true; }}>Methods and limits</a>
+        </footer>
       </div>
     </main>
   );
