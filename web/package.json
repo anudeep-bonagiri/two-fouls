@@ -1,0 +1,7 @@
+{
+  "name": "two-fouls-web",
+  "private": true,
+  "scripts": { "dev": "next dev", "build": "next build" },
+  "dependencies": { "next": "^15", "react": "^19", "react-dom": "^19", "recharts": "^2" },
+  "devDependencies": { "typescript": "^5", "@types/react": "^19", "@types/node": "^22" }
+}
