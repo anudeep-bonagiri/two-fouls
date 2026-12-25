@@ -1,7 +1,7 @@
 "use client";
 
 export type Minute = { minute: number; share: number; n: number };
-export type Cost = { min_secs: number; max_secs: number; effect: number; lo: number; hi: number };
+export type Cost = { min_secs: number; max_secs: number; effect: number; lo: number; hi: number; proven: boolean };
 
 const one = (v: number) => Math.abs(v).toFixed(1);
 
@@ -74,7 +74,8 @@ export default function BenchBoard({ data, costs, m, onMinute }: { data: Minute[
         {half === 1 ? (
           <>
             <p>With {clock} left in the 1st half, <b>{100 - lit}%</b> of two-foul starters are sitting.</p>
-            {cost && <p className="then">A starter who picks up his second foul here and plays on {lost ? "costs" : "gains"} his team <b>{one(cost.effect)}&nbsp;points</b> by halftime <span className="nb">({range})</span>.</p>}
+            {cost && cost.proven && <p className="then">A starter who picks up his second foul here and plays on {lost ? "costs" : "gains"} his team <b>{one(cost.effect)}&nbsp;points</b> by halftime <span className="nb">({range})</span>.</p>}
+            {cost && !cost.proven && <p className="then">A starter who picks up his second foul here and plays on: no proven cost. The estimate is <b>{one(cost.effect)}&nbsp;points</b> {lost ? "lost" : "gained"} by halftime ({range}).</p>}
           </>
         ) : (
           <>

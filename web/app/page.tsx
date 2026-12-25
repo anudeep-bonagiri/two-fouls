@@ -46,6 +46,11 @@ function Effect({ v, lo, hi, verbs }: { v: number; lo: number; hi: number; verbs
   return <>{v < 0 ? verbs[0] : verbs[1]} <B>{one(v)}&nbsp;points</B> {lo < 0 && hi > 0 ? <>({range})</> : <span className="nb">({range})</span>}</>;
 }
 
+// The same effect when its range reaches zero: nothing is proven, so the sentence leads with that.
+function Unproven({ v, lo, hi }: { v: number; lo: number; hi: number }) {
+  return <>has no proven cost by halftime. The estimate is <B>{one(v)}&nbsp;points</B> {v < 0 ? "lost" : "gained"} (from a {one(lo)} point cost to a {one(hi)} point gain)</>;
+}
+
 function PathBars({ sit, play }: { sit: Path; play: Path }) {
   const lo = Math.floor(Math.min(sit.lo, play.lo, 0) - 1);
   const hi = Math.ceil(Math.max(sit.hi, play.hi, 0) + 1);
@@ -100,12 +105,14 @@ export default function Page() {
 
   const b = model.model.buckets.find((x) => secs >= x.min_secs && secs < x.max_secs)!;
   const p = paths(b, secs, margin, c.strength_gap);
-  const verdict = b.hi < 0 ? "Sit him" : b.lo > 0 ? "Play him" : "Too close to call";
-  const pose: Pose = b.hi < 0 ? "sit" : b.lo > 0 ? "play" : "close";
+  // A call needs a range that stays clear of zero at the one decimal shown. The build sets proven.
+  const verdict = !b.proven ? "Too close to call" : b.hi < 0 ? "Sit him" : "Play him";
+  const pose: Pose = !b.proven ? "close" : b.hi < 0 ? "sit" : "play";
+  const shrink = model.model.shrink;
   const isCard = secs === c.secs_left_in_half && margin === c.margin_at_foul;
   const last = c.player.split(" ").pop();
   const score = margin === 0 ? "tied" : margin > 0 ? `leading by ${margin}` : `trailing by ${-margin}`;
-  const zero = bt.model.all.lo < 0 && bt.model.all.hi > 0;
+  const zero = !bt.model.all.proven;
   const day = new Date(`${c.date}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 
   return (
@@ -116,12 +123,13 @@ export default function Page() {
       </header>
       <section className="first wrap">
         <div className="lede">
-          <h1><span>Sitting a starter</span> <span>with two fouls</span> <span>looks right<span className="pt">.</span></span></h1>
+          <h1><span>Sitting a starter</span> <span>with two fouls</span> <span>{all.proven ? "looks right" : "has no proven cost"}<span className="pt">.</span></span></h1>
           <p className="sub">
-            Leaving him in <Effect v={all.effect} lo={all.lo} hi={all.hi} verbs={["cost his team", "gained his team"]} /> by halftime, across <B>{num(all.n)}</B>&nbsp;cases, {train[0]} to {train[train.length - 1]}.
+            Leaving him in {all.proven ? <><Effect v={all.effect} lo={all.lo} hi={all.hi} verbs={["cost his team", "gained his team"]} /> by halftime</> : <Unproven v={all.effect} lo={all.lo} hi={all.hi} />}, across <B>{num(all.n)}</B>&nbsp;cases, {train[0]} to {train[train.length - 1]}.
+            {shrink.answer === "cannot tell" ? " The data cannot tell whether that changes as the half runs out." : shrink.answer === "yes" ? " The cost shrinks as the half runs out." : " The cost grows as the half runs out."}
           </p>
           <p className="sub">
-            The same check run on {bt.season} alone: it <Effect v={bt.model.all.effect} lo={bt.model.all.lo} hi={bt.model.all.hi} verbs={["cost", "gained"]} />. {zero ? "That range includes zero, so the size of the cost is not proven." : "That range does not include zero."}
+            The same check run on {bt.season} alone: it <Effect v={bt.model.all.effect} lo={bt.model.all.lo} hi={bt.model.all.hi} verbs={["put the cost at", "put the gain at"]} />. {zero ? "That range includes zero, so the size of the cost is not proven." : "That range does not include zero."}
           </p>
         </div>
         <BenchBoard data={minutes} costs={model.model.buckets} m={minute} onMinute={setMinute} />
@@ -145,7 +153,7 @@ export default function Page() {
               <Chair pose={pose} size={72} />
               <p>
                 <span className="call">{verdict}</span>
-                Playing him on <Effect v={b.coef[0]} lo={b.lo} hi={b.hi} verbs={["costs", "gains"]} /> by halftime.
+                Playing him on {b.proven ? <><Effect v={b.coef[0]} lo={b.lo} hi={b.hi} verbs={["costs", "gains"]} /> by halftime.</> : <><Unproven v={b.coef[0]} lo={b.lo} hi={b.hi} />.</>}
               </p>
             </div>
             <p className="small">
