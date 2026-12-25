@@ -68,6 +68,58 @@ def bucket_models(ev, reps):
     return out
 
 
+MIN_OTHER_MINUTES = 100  # minutes in his other games before a player gets a foul rate
+
+
+def third_foul_block(ev, holdout):
+    """Chance of a third foul before halftime for starters who played on, by
+    foul-rate group. Cuts and group rates come from the seasons before the
+    holdout that have substitution rows. The holdout is only scored."""
+    rows = core.played_on_with_rate(ev, MIN_OTHER_MINUTES)
+    fit_rows = rows[rows.season != holdout]
+    fitted = core.third_foul_fit(fit_rows)
+    return {
+        "fit_seasons": sorted(int(s) for s in fit_rows.season.unique()), "test_season": int(holdout),
+        "min_minutes": MIN_OTHER_MINUTES, "played_on_secs": core.PLAYED_ON_SECS,
+        "cuts": fitted["cuts"], "baseline_rate": fitted["baseline_rate"],
+        "fit": {"n": fitted["n"], "games_with_subs": int(ev[ev.has_subs & (ev.season != holdout)].game_id.nunique()), "by_group": fitted["by_group"]},
+        "test": core.third_foul_test(fitted, rows[rows.season == holdout]),
+    }
+
+
+def labels_block(ev, season, reps):
+    """The points model on one season, twice, on the same second fouls: who
+    played on told by the no-lineup rule (named in a play before halftime), and
+    by real on-floor seconds (60 or more). Coach habit is rebuilt from each
+    label. Both fits use the same resampled team-seasons, so the difference
+    has its own range."""
+    e = ev[(ev.season == season) & ev.clean].copy()
+    e["played_floor"] = e.on_secs_rest_of_half >= core.PLAYED_ON_SECS
+    e = core.add_habit(e, played="played_proxy", out="habit_rule")
+    e = core.add_habit(e, played="played_floor", out="habit_floor")
+    e = e.dropna(subset=["habit_rule", "habit_floor"] + core.USABLE[1:])
+    out, draws, codes, counts = {}, {}, None, None
+    for key, played, habit in (("rule", "played_proxy", "habit_rule"), ("on_floor", "played_floor", "habit_floor")):
+        y, d, z, X, cl = core.design(e, played, habit)
+        codes, G = core.cluster_moments(y, d, z, X, cl, codes)
+        if counts is None:
+            counts = core.resample_counts(len(codes), reps)
+        f = fit(G, counts)
+        draws[key] = f["effect_draws"]
+        out[key] = {k: f[k] for k in ("effect", "lo", "hi", "n", "team_seasons", "share_played", "first_stage", "proven")}
+    diff = draws["on_floor"] - draws["rule"]
+    r, o = out["rule"], out["on_floor"]
+    out["difference"] = {"effect": o["effect"] - r["effect"], "lo": pct(diff, 5), "hi": pct(diff, 95)}
+    out["difference"]["proven"] = core.clears_zero(out["difference"]["lo"], out["difference"]["hi"])
+    out["agree"] = bool(r["lo"] <= o["hi"] and o["lo"] <= r["hi"])
+    sat_rule = e[~e.played_proxy]
+    out.update(season=int(season), resamples=int(reps),
+               rule_sat=int(len(sat_rule)), rule_sat_but_played_on=int(sat_rule.played_floor.sum()),
+               rule_sat_but_on_floor_at_all=int((sat_rule.on_secs_rest_of_half > 0).sum()),
+               rule_played=int(e.played_proxy.sum()), rule_played_but_sat=int((e.played_proxy & ~e.played_floor).sum()))
+    return out
+
+
 def shrinks(early, late):
     """The first rule, kept because checks/core.py still reads model.priced by
     it. It passes whenever the under 5 minute range includes zero, which is
@@ -170,6 +222,7 @@ def main():
         "seasons": seasons, "games": games, "events": int(len(ev)),
         "events_in_model": int(len(core.design(train)[0])),
         "on_floor": on_floor, "model": model, "holdout": scored, "backtest": backtest, "card": card,
+        "third_foul": third_foul_block(ev, holdout), "labels_2026": labels_block(ev, holdout, reps),
     }
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as f:
@@ -197,6 +250,26 @@ def main():
     a, pl = model["all"], model["placebo"]
     print(f"All bands together: {a['effect']:+.2f} points ({a['lo']:+.2f} to {a['hi']:+.2f}). {'This range is clear of zero.' if a['proven'] else 'This range reaches zero, so no cost is proven.'}")
     print(f"Check pointed at the margin before the foul, where playing on can have no effect: {pl['effect']:+.2f} ({pl['lo']:+.2f} to {pl['hi']:+.2f}).")
+
+    print_numbers(out["third_foul"], out["labels_2026"])
+
+
+def print_numbers(t, lab):
+    te, fs = t["test"], t["fit_seasons"]
+    print(f"Third foul before halftime, starters who played on ({t['played_on_secs']} seconds or more on the floor after the second foul).")
+    print(f"  Fitted on {' and '.join(str(s) for s in fs)} only: {t['fit']['n']} starters from {t['fit']['games_with_subs']} games with substitution rows. Earlier seasons have none.")
+    print(f"  Groups by fouls per 40 minutes in his other games: low up to {t['cuts'][0]}, middle up to {t['cuts'][1]}, high above. At least {t['min_minutes']} minutes in other games.")
+    print(f"  Tested on {t['test_season']}, {te['n']} starters the fit never saw:")
+    for g in te["by_group"]:
+        print(f"    {g['group']}: predicted {g['predicted']:.1%}, actual {g['actual']:.1%} ({g['actual_lo']:.1%} to {g['actual_hi']:.1%}), n={g['n']}")
+    print(f"  One rate for everyone ({t['baseline_rate']:.1%}) misses a group's real rate by {te['gap_before'] * 100:.1f} in 100. His own group's rate misses by {te['gap_after'] * 100:.1f}.")
+    print(f"  Brier score {te['brier_model']:.4f} against {te['brier_baseline']:.4f} for one rate. All {t['test_season']} starters who played on: {te['actual_rate']:.1%}.")
+    r, o, df = lab["rule"], lab["on_floor"], lab["difference"]
+    print(f"Play-on effect to halftime on {lab['season']}, same {r['n']} second fouls, two ways of telling who played on:")
+    print(f"  No-lineup rule: {r['effect']:+.2f} points ({r['lo']:+.2f} to {r['hi']:+.2f}). On-floor seconds: {o['effect']:+.2f} ({o['lo']:+.2f} to {o['hi']:+.2f}).")
+    print(f"  On-floor minus rule: {df['effect']:+.2f} ({df['lo']:+.2f} to {df['hi']:+.2f}). The two ranges {'overlap' if lab['agree'] else 'do not overlap'}.")
+    print(f"  The rule calls {lab['rule_sat']} sat, and {lab['rule_sat_but_played_on']} of them were on the floor {t['played_on_secs']} seconds or more ({lab['rule_sat_but_on_floor_at_all']} for any time at all). It calls {lab['rule_played']} played, and {lab['rule_played_but_sat']} of them were not.")
+
 
 if __name__ == "__main__":
     main()
