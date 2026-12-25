@@ -17,14 +17,14 @@ function useCount(first: number) {
   }
   return ref.current;
 }
-function Count({ store, flip, first }: { store: ReturnType<typeof useCount>; flip: boolean; first: number }) {
+function Count({ store, first }: { store: ReturnType<typeof useCount>; first: number }) {
   const n = useSyncExternalStore((f) => { store.subs.add(f); return () => store.subs.delete(f); }, () => store.n, () => first);
-  return <span className="n">{flip ? 100 - n : n}</span>;
+  return <span className="n">{n}</span>;
 }
 
 type Props = {
   data: Minute[]; minute: number; mode: "bench" | "player"; mask: Uint8Array; move: React.RefObject<Move>;
-  chair: ChairPose; lit: number; dark: number; after: number; before: number; name: string; clock: [string, string]; line: React.ReactNode;
+  chair: ChairPose; lit: number; dark: number; after: number; before: number; name: string; clock: [string, string]; line: React.ReactNode; sub: React.ReactNode;
   sound: boolean; onSound: () => void; onHorn: () => void; onMinute: (m: number) => void; onMethods: () => void;
 };
 
@@ -45,8 +45,7 @@ export default function Cabinet(p: Props) {
     s.onTick = (v) => { if (soundRef.current) tick(v); };
     // Beat one: all hundred lit, then the sitting starters fall out. It waits for the physics code, but not for long.
     let done = false;
-    const open = () => { if (done) return; done = true; s.measure(); s.setTarget(latest.current, { delay: 400, step: 900 / 77 }); };
-    if (!still) store.set(0);
+    const open = () => { if (done) return; done = true; s.measure(); s.setTarget(latest.current, { delay: 300, step: 450 / 77 }); };
     import("matter-js").then((m) => { s.attach(m.default ?? m); open(); }, open);
     const late = setTimeout(open, 1500);
     return () => { clearTimeout(late); s.destroy(); scene.current = null; };
@@ -84,30 +83,42 @@ export default function Cabinet(p: Props) {
   return (
     <section ref={cab} className={`cab${bench ? "" : " player"}${shake ? " shake" : ""}`} data-testid="board" data-mode={p.mode}>
       <header className="sign">
-        <h1>
-          {bench
-            ? <>Two fouls: <Count store={store} flip={half === 2} first={dark0} /> in <span className="n">100</span> {half === 1 ? "sit until the horn." : "play."}</>
-            : <><span className="who">{p.name}</span> plays on: <Count store={store} flip={false} first={dark0} /> in <span className="n">100</span> get a third foul.</>}
-          <span className="sr"> {p.before}% on the floor before halftime, {p.after}% one minute later.</span>
-        </h1>
+        <div className="say">
+          <h1>
+            {/* The bench figure is the file's number from the first frame. Only a player's own count ticks as his lamps fall. */}
+            {bench
+              ? <>Two fouls: <span className="n">{half === 1 ? p.dark : p.lit}</span> in <span className="n">100</span> {half === 1 ? "sit until the horn." : "play."}</>
+              : <><span className="who">{p.name}</span> plays on: <Count store={store} first={dark0} /> in <span className="n">100</span> get a third foul.</>}
+            <span className="sr"> {p.before}% lit, then {p.after}%.</span>
+          </h1>
+          {bench && <p className="sub"><span>{p.sub}</span></p>}
+        </div>
         <div className="side">
-          <button className="snd" aria-pressed={p.sound} onClick={p.onSound}>Sound {p.sound ? "on" : "off"}</button>
-          <p className="clock"><span className="n">{big.split(":").map((x, i) => (i ? [<span key="c" className="co">:</span>, x] : x))}</span> {small}</p>
+          <button className="snd" onClick={p.onSound}>Sound: {p.sound ? "on" : "off"}</button>
+          <p className="clock"><span className="n">{big.split(":").map((x, i) => (i ? [<span key="c" className="co">:</span>, x] : x))}</span> <span className="cl">{small}</span></p>
         </div>
       </header>
+
+      <p className="key">
+        <span><i className="on" />{bench ? "On the floor" : "No third foul"}</span>
+        <span><i />{bench ? "Sitting" : "Third foul"}</span>
+      </p>
 
       <div ref={field} className="field" role="img" aria-label={bench ? `${p.lit} of 100 lamps lit. ${big} left in the ${nth} half.` : `100 first halves of ${p.name} playing on. ${p.dark} dark lamps fell with a third foul.`}>
         {Array.from({ length: 100 }, (_, i) => <i key={i} data-testid="lamp" data-on="true" suppressHydrationWarning />)}
       </div>
 
-      <p className="line">{p.line}</p>
-      <p className="sr" aria-live="polite"><span data-testid="lit">{p.lit}%</span> on the floor</p>
+      <p className="line"><span>{p.line}</span></p>
+      <p className="sr" aria-live="polite"><span data-testid="lit">{p.lit}%</span> lit</p>
 
       <div className="lip">
         <button ref={key} className="horn" onClick={press} aria-label={bench && half === 1 ? "Horn. Ends the first half." : bench ? "Horn. Loads one player." : "Horn. Runs his hundred first halves again."}><span>Horn</span></button>
+        {bench && <span className="tag">Bench</span>}
         <span className="cue" aria-hidden="true">{bench && half === 1 ? "Press it" : bench ? "Press again" : "Run it again"}</span>
       </div>
-      <div ref={tray} className="tray" />
+      <div ref={tray} className="tray">
+        {bench && half === 2 && <p className="back"><span className="n">{p.lit}</span> in 100 on the floor</p>}
+      </div>
 
       <div className="under">
         <a href="#methods" onClick={p.onMethods}>Methods</a>
@@ -115,8 +126,8 @@ export default function Cabinet(p: Props) {
           <div className="ticks" aria-hidden="true">
             {p.data.map((r) => <i key={r.minute} style={{ left: at(pos(r.minute)) }} />)}
             <i className="half" style={{ left: at(mid) }} />
-            <span style={{ left: 0 }}>1st half</span>
-            <span style={{ right: 0 }}>2nd half</span>
+            <span className="how">Drag the clock</span>
+            <span className="ht" style={{ left: at(mid) }}>Halftime</span>
           </div>
           <input
             data-testid="clock-strip" type="range" min={first} max={last + GAP} step={1} value={pos(p.minute)}

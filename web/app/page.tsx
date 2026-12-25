@@ -116,7 +116,7 @@ export default function Page() {
   const mask = useMemo(() => (mode === "bench" ? darkMask(BENCH, 100 - lit) : darkMask(shuffled(seed), fouls)), [mode, lit, fouls, seed]);
   const chair: ChairPose = mode === "bench" ? (minute < 20 ? "open" : "shut") : hi < 0 ? "towel" : lo > 0 ? "shut" : "rock";
   const b = tc.bands.find((x) => x.band === band)!;
-  const boardClock: [string, string] = mode === "bench" ? [`${(minute < 20 ? 20 : 40) - minute}:00`, minute < 20 ? "1st" : "2nd"]
+  const boardClock: [string, string] = mode === "bench" ? [`${(minute < 20 ? 20 : 40) - minute}:00`, minute < 20 ? "left, 1st half" : "left, 2nd half"]
     : isCard ? [clock(c.secs_left_in_half), "1st"]
     : b.min_secs === 0 ? [clock(b.max_secs + 1), "or less, 1st"] : b.max_secs >= 1200 ? [clock(b.min_secs), "or more, 1st"] : [clock(b.min_secs), `to ${clock(b.max_secs + 1)}, 1st`];
 
@@ -143,11 +143,12 @@ export default function Page() {
         data={minutes} minute={minute} mode={mode} mask={mask} move={move} chair={chair} lit={lit} dark={mode === "bench" ? 100 - lit : fouls}
         before={share(19)} after={share(20)} name={player[0]} clock={boardClock}
         sound={sound} onSound={() => setSound((s) => !s)} onHorn={onHorn} onMinute={onMinute} onMethods={openMethods}
+        sub={<>Men&apos;s college basketball. {num(of.clean)} starters, {of.seasons.map(yr).join(" and ")}, ESPN play-by-play.</>}
         line={mode === "player"
           ? <>Each lamp is one first half of his. The dark ones fell with a third foul before halftime.</>
           : minute < 20
-            ? <>Press the horn. Their fouls stay the same and <b>{share(20)}</b> in 100 are back on the floor.</>
-            : <>Their fouls stayed the same. <span className="nb">Second-half</span> lamps count every starter who had two fouls by halftime.</>}
+            ? <>Press the horn: same fouls, <b>{share(20)}</b> in 100 play.</>
+            : <>Same fouls as before the horn. <span className="nb">Second-half</span> lamps count every starter who had two fouls by halftime.</>}
       />
 
       <section className="desk" id="points">
