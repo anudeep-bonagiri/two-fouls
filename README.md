@@ -18,6 +18,25 @@ Setup: `uv venv .venv && uv pip install --python .venv/bin/python pandas pyarrow
 2. One real moment: Indiana vs Purdue, January 16, 2024, with sit and play as expected halftime margin, each with a range.
 3. The coach habit model next to the simple comparison, and the result of the same check run on the 2026 season alone.
 
+## What the build reports and the page does not show yet
+
+The build prints these and writes them to `web/data/model.json` (`third_foul` and `labels_2026`). `.venv/bin/python -I checks/numbers.py` recounts them from the event table.
+
+Third foul before halftime, for starters who stayed on the floor 60 seconds or more after the second foul:
+
+- Players are split into three groups by fouls per 40 minutes in their other games that season: low (up to 2.9), middle (up to 3.7), high (above 3.7). A player needs 100 minutes in other games.
+- The groups and their rates are fitted on 2025 only. That is 1,382 starters from the 1,440 games in 2025 that have substitution rows. No earlier season has any. This is a small base.
+- Tested on 2026, 6,070 starters the fit never saw. Predicted and actual: low 9.0% and 11.8%, middle 11.3% and 11.6%, high 16.9% and 20.2%.
+- One rate for everyone (12.4%) misses a group's real rate by 3.4 in 100. The group's own rate misses by 2.2. Brier score 0.1256 against 0.1272.
+- What it does not show: low and middle had the same real rate in 2026, so only the high group stands apart. All rates ran higher in 2026 (14.9% overall) than the 2025 fit expected.
+
+The 2026 points effect of playing on, on the same 14,030 second fouls, with two ways of telling who played on:
+
+- The no-lineup rule (named in a play before halftime), which is all that 2015 to 2024 have: -0.57 points (-1.33 to +0.18).
+- Real on-floor seconds (60 or more): -0.43 points (-1.18 to +0.32).
+- On-floor minus rule: +0.13 (-0.08 to +0.37). The ranges overlap and neither is clear of zero, so the label does not change the answer in 2026.
+- The rule is wrong on some players. It calls 7,883 sat, and 819 of them were on the floor 60 seconds or more (2,384 for any time at all). It calls 6,147 played, and 907 of them were on for less than 60 seconds.
+
 ## What is not built
 
 - The team's loss with the backup on the floor. It needs five-man lineups.
