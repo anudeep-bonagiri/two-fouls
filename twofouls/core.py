@@ -351,13 +351,19 @@ PLAYED_ON_SECS = 60
 GROUPS = ["low", "middle", "high"]
 
 
-def played_on_with_rate(ev, min_minutes):
+def played_on_with_rate(ev, min_minutes, count_quick=False):
     """Starters who played on (60 seconds or more on the floor between the
     second foul and halftime, from clean substitution records), with each
     player's fouls per 40 minutes in his other games that season. The game
     itself is left out of the rate, so the third foul being predicted is never
-    part of it. Players with fewer than min_minutes in other games are dropped."""
-    e = ev[ev.clean & (ev.on_secs_rest_of_half >= PLAYED_ON_SECS)].copy()
+    part of it. Players with fewer than min_minutes in other games are dropped.
+    count_quick also keeps starters whose third foul came before they had 60
+    seconds on the floor. Leaving them out drops real third fouls and makes
+    every rate too low."""
+    keep = ev.on_secs_rest_of_half >= PLAYED_ON_SECS
+    if count_quick:
+        keep = keep | ev.third_before_half
+    e = ev[ev.clean & keep].copy()
     other_min = e.season_minutes - pd.to_numeric(e.minutes, errors="coerce")
     e["rate"] = (e.season_fouls - e.final_fouls) / other_min * 40
     return e[(other_min >= min_minutes) & e.rate.notna()]
@@ -402,4 +408,92 @@ def third_foul_test(fitted, rows):
         "n": int(len(y)), "actual_rate": float(y.mean()),
         "brier_model": float(((p - y) ** 2).mean()), "brier_baseline": float(((base - y) ** 2).mean()),
         "gap_before": before / len(y), "gap_after": after / len(y), "by_group": out,
+    }
+
+
+CLOCK_BANDS = [("over10", "more than 10 minutes left", 600, 1201), ("5to10", "5 to 10 minutes left", 300, 600), ("under5", "under 5 minutes left", 0, 300)]
+
+
+def clock_band(secs_left):
+    """The band of the half the second foul came in, by seconds left."""
+    out = pd.Series("", index=secs_left.index)
+    for key, _, lo, hi in CLOCK_BANDS:
+        out[(secs_left >= lo) & (secs_left < hi)] = key
+    return out
+
+
+def _cells(rows, cuts):
+    """One row of 0/1 flags per starter: constant, middle, high, 5 to 10, under 5."""
+    g, b = rate_group(rows.rate, cuts), clock_band(rows.secs_left_in_half)
+    X = np.column_stack([np.ones(len(rows)), g == "middle", g == "high", b == "5to10", b == "under5"]).astype(float)
+    return g, b, X
+
+
+def _logit_fit(X, y, steps=50):
+    """Plain logistic regression by Newton steps. No penalty."""
+    w = np.zeros(X.shape[1])
+    for _ in range(steps):
+        p = 1 / (1 + np.exp(-X @ w))
+        # lstsq, not solve: a group or band with no rows leaves its term at zero instead of failing.
+        step = np.linalg.lstsq(X.T @ (X * (p * (1 - p))[:, None]), X.T @ (y - p), rcond=None)[0]
+        w += step
+        if np.abs(step).max() < 1e-10:
+            break
+    return w
+
+
+def third_foul_clock_fit(rows, cuts):
+    """Chance of a third foul before halftime by foul-rate group and by the
+    clock band of the second foul. A logistic fit with one term per group and
+    one per band, so each of the nine cells borrows from the whole fit season
+    instead of standing on its own 150 or so starters. Rows must count quick
+    third fouls (played_on_with_rate with count_quick). Nothing here may see
+    the test season."""
+    g, b, X = _cells(rows, cuts)
+    y = rows.third_before_half.to_numpy(float)
+    w = _logit_fit(X, y)
+    p = 1 / (1 + np.exp(-X @ w))
+    cells = []
+    for k in GROUPS:
+        for key, label, _, _ in CLOCK_BANDS:
+            m = ((g == k) & (b == key)).to_numpy()
+            cells.append({"group": k, "band": key, "label": label, "n": int(m.sum()), "rate": float(p[m][0]) if m.any() else float("nan"),
+                          "counted": float(y[m].mean()) if m.any() else float("nan")})
+    return {
+        "cuts": list(cuts), "coef": [float(v) for v in w], "n": int(len(rows)), "baseline_rate": float(y.mean()),
+        "by_group": [{"group": k, "n": int((g == k).sum()), "rate": float(y[(g == k).to_numpy()].mean())} for k in GROUPS],
+        "cells": cells,
+    }
+
+
+def third_foul_clock_test(fitted, rows):
+    """Score the fitted cells on a season they never saw, next to one rate for
+    everyone and to the group's all-clock rate. gap: how far each prediction is
+    from a cell's real rate, weighted by cell size. Brier: mean squared miss
+    per player, lower is better."""
+    g, b, X = _cells(rows, fitted["cuts"])
+    y = rows.third_before_half.to_numpy(float)
+    p = 1 / (1 + np.exp(-X @ np.array(fitted["coef"])))
+    base = fitted["baseline_rate"]
+    pg = g.map({x["group"]: x["rate"] for x in fitted["by_group"]}).to_numpy(float)
+    cells, gap = [], {"one_rate": 0.0, "group": 0.0, "group_and_clock": 0.0}
+    for c in fitted["cells"]:
+        m = ((g == c["group"]) & (b == c["band"])).to_numpy()
+        n = int(m.sum())
+        actual = float(y[m].mean()) if n else float("nan")
+        half = 1.645 * (actual * (1 - actual) / n) ** 0.5 if n else float("nan")
+        cells.append({"group": c["group"], "band": c["band"], "n": n, "predicted": c["rate"], "actual": actual, "actual_lo": actual - half, "actual_hi": actual + half})
+        if n:
+            gap["one_rate"] += abs(base - actual) * n
+            gap["group"] += abs(pg[m][0] - actual) * n
+            gap["group_and_clock"] += abs(c["rate"] - actual) * n
+    by_group = []
+    for x in fitted["by_group"]:
+        m = (g == x["group"]).to_numpy()
+        by_group.append({"group": x["group"], "n": int(m.sum()), "predicted": x["rate"], "actual": float(y[m].mean()) if m.any() else float("nan")})
+    return {
+        "n": int(len(y)), "actual_rate": float(y.mean()),
+        "brier_one_rate": float(((base - y) ** 2).mean()), "brier_group": float(((pg - y) ** 2).mean()), "brier_group_and_clock": float(((p - y) ** 2).mean()),
+        "gap_one_rate": gap["one_rate"] / len(y), "gap_group": gap["group"] / len(y), "gap_group_and_clock": gap["group_and_clock"] / len(y),
+        "by_group": by_group, "cells": cells,
     }

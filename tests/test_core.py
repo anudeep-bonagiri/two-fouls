@@ -238,6 +238,32 @@ def test_third_foul_groups_are_fitted_on_one_season_and_only_scored_on_the_other
     assert t["brier_baseline"] == pytest.approx(((0.2 - y) ** 2).mean())
 
 
+def test_quick_third_fouls_are_counted_when_asked():
+    ev = pd.concat([foul_rows(2025, 4.0, 0, 3), foul_rows(2025, 4.0, 1, 1).assign(on_secs_rest_of_half=20.0),
+                    foul_rows(2025, 4.0, 0, 1).assign(on_secs_rest_of_half=20.0)], ignore_index=True)
+    assert len(core.played_on_with_rate(ev, 100)) == 3
+    rows = core.played_on_with_rate(ev, 100, count_quick=True)
+    assert len(rows) == 4 and rows.third_before_half.sum() == 1   # the quick third foul is in, the 20 second rest is not
+
+
+def test_third_foul_by_group_and_clock_is_fitted_on_one_season_and_scored_on_the_other():
+    def cell(season, rate, secs, third, n):
+        return foul_rows(season, rate, third, n).assign(secs_left_in_half=secs)
+    # Odds double from low to high and double again from late to early, so the two-term fit is exact.
+    fit = pd.concat([cell(2025, 2.0, 100, 10, 100), cell(2025, 2.0, 900, 20, 110), cell(2025, 5.0, 100, 20, 110), cell(2025, 5.0, 900, 40, 130)], ignore_index=True)
+    fitted = core.third_foul_clock_fit(core.played_on_with_rate(fit, 100, count_quick=True), [2.9, 3.7])
+    rate = {(c["group"], c["band"]): c["rate"] for c in fitted["cells"]}
+    assert rate[("low", "under5")] == pytest.approx(10 / 100, abs=0.01) and rate[("high", "over10")] == pytest.approx(40 / 130, abs=0.01)
+    assert rate[("low", "over10")] > rate[("low", "under5")] and rate[("high", "under5")] > rate[("low", "under5")]
+    assert core.clock_band(pd.Series([1200, 600, 599, 300, 299, 0])).tolist() == ["over10", "over10", "5to10", "5to10", "under5", "under5"]
+    test = pd.concat([cell(2026, 2.0, 100, 5, 50), cell(2026, 5.0, 900, 30, 60)], ignore_index=True)
+    t = core.third_foul_clock_test(fitted, core.played_on_with_rate(test, 100, count_quick=True))
+    got = {(c["group"], c["band"]): c for c in t["cells"]}
+    assert got[("low", "under5")]["n"] == 50 and got[("low", "under5")]["actual"] == pytest.approx(0.1)
+    assert got[("high", "over10")]["actual"] == pytest.approx(0.5) and got[("high", "over10")]["predicted"] == pytest.approx(rate[("high", "over10")])
+    assert t["n"] == 110 and t["gap_group_and_clock"] < t["gap_one_rate"]
+
+
 def test_design_and_habit_take_the_on_floor_label():
     ev = pd.DataFrame(dict(season=2026, team_id=1, played_proxy=[True, False] * 4, played_floor=[False] * 6 + [True] * 2,
                            strength_gap=1.0, margin_at_half=3, margin_at_foul=1, secs_left_in_half=600))
