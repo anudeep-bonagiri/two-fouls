@@ -114,6 +114,48 @@ def test_iv_recovers_true_effect_when_naive_is_biased():
     assert core.naive_effect(y, d, X) > 3.5
 
 
+def design_rows():
+    return pd.DataFrame({
+        "season": 2026, "team_id": [1, 1, 2, 2], "habit": [0.2, 0.2, 0.8, np.nan], "strength_gap": [4.0, 4.0, -4.0, 0.0],
+        "margin_at_foul": [-4, 2, 0, 1], "margin_at_half": [5, 1, -3, 1], "final_margin": [30, 30, 30, 30],
+        "secs_left_in_half": [900, 300, 600, 600], "foul_secs": [2100, 1500, 1800, 1800], "played_proxy": [False, True, True, True],
+    })
+
+
+def test_design_outcome_is_margin_change_to_halftime():
+    y, d, z, X, cl = core.design(design_rows())
+    assert list(y) == [9, -1, -3]                       # the row with no habit is dropped, the final score is not used
+    assert list(d) == [0, 1, 1]
+    assert list(X[0]) == [1, 4.0 * 900 / 2400, -4, 0.75]
+
+
+def test_score_holdout_applies_given_coefficients_and_fits_nothing_on_holdout():
+    rng = np.random.default_rng(1)
+    def rows(n, shift):
+        X = np.column_stack([np.ones(n), rng.normal(0, 1, n)])
+        d = (rng.uniform(0, 1, n) > 0.5).astype(float)
+        y = -1.0 * d + 2.0 * X[:, 1] + shift + rng.normal(0, 0.1, n)
+        return y, d, None, X, None
+    train, hold = rows(4000, 0.0), rows(1000, 3.0)      # the held-out season sits 3 points higher
+    coef = [-1.0, 0.0, 2.0]
+    h = core.score_holdout(coef, train, hold)
+    assert list(core.predict(coef, np.array([1.0]), np.array([[1.0, 2.0]]))) == [3.0]
+    assert h["n"] == 1000 and sum(c["n"] for c in h["calibration"]) == 1000
+    assert h["mean_error"] == pytest.approx(-3.0, abs=0.05)   # the shift is missed, so nothing was refitted
+    assert h["rmse_model"] == pytest.approx(3.0, abs=0.05)
+    assert h["rmse_model"] < h["rmse_baseline"]               # the baseline does not know who played on
+    p = [c["predicted"] for c in h["calibration"]]
+    assert p == sorted(p)
+
+
+def test_shrinks_rule():
+    from twofouls.build import shrinks
+    early = {"effect": -1.0, "lo": -1.5, "hi": -0.5}
+    assert shrinks(early, {"effect": -0.9, "lo": -1.4, "hi": 0.1})        # late range includes zero
+    assert shrinks(early, {"effect": -0.4, "lo": -0.6, "hi": -0.2})       # under half the early size
+    assert not shrinks(early, {"effect": -0.9, "lo": -1.4, "hi": -0.3})
+
+
 def test_bootstrap_resamples_whole_clusters():
     clusters = np.array(["a", "a", "b", "c", "c", "c"])
     draws = core.bootstrap(lambda i: len(i), clusters, reps=50)

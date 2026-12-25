@@ -49,6 +49,13 @@ def bucket_models(ev, reps):
     return out
 
 
+def shrinks(early, late):
+    """The rule in docs/DECISIONS.md: the play-on effect counts as shrinking
+    when the under 5 minute range includes zero, or its size is under half of
+    the over 10 minute effect."""
+    return bool((late["lo"] <= 0 <= late["hi"]) or abs(late["effect"]) < 0.5 * abs(early["effect"]))
+
+
 def main():
     raw, out_path = sys.argv[1], sys.argv[2]
     seasons = [int(s) for s in sys.argv[3:]] or [2015, 2016, 2017, 2018, 2019, 2020, 2022, 2023, 2024, 2025, 2026]
@@ -98,6 +105,13 @@ def main():
     train = ev[ev.season != holdout]
     model = bucket_models(train, reps)
     model["train_seasons"] = [s for s in seasons if s != holdout]
+    model["outcome"] = "halftime"
+    by_band = {(b["min_secs"], b["max_secs"]): b for b in model["buckets"]}
+    early, late = by_band[(600, 1201)], by_band[(0, 300)]
+    model["priced"] = shrinks(early, late)
+    # The real test: coefficients fitted without the holdout season, applied to it.
+    scored = core.score_holdout(model["all"]["coef"], core.design(train), core.design(ev[ev.season == holdout]))
+    scored = {"season": holdout, "fit_seasons": model["train_seasons"], "coef": model["all"]["coef"], **scored}
     placebo = fit(*core.placebo_design(train), reps)
     model["placebo"] = {k: placebo[k] for k in ("n", "effect", "lo", "hi")}
     hold = bucket_models(ev[ev.season == holdout], reps)
@@ -133,15 +147,29 @@ def main():
         "source": "ESPN men's college basketball play-by-play and box scores, sportsdataverse release files",
         "seasons": seasons, "games": games, "events": int(len(ev)),
         "events_in_model": int(len(core.design(train)[0])),
-        "on_floor": on_floor, "model": model, "backtest": backtest, "card": card,
+        "on_floor": on_floor, "model": model, "holdout": scored, "backtest": backtest, "card": card,
     }
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(out, f)
-    s = dict(out); s["model"] = {"placebo": model["placebo"], "all": model["all"], "buckets": [{k: v for k, v in b.items() if k != "draws"} for b in model["buckets"]]}
+    s = dict(out); s["model"] = {"outcome": "halftime", "priced": model["priced"], "placebo": model["placebo"], "all": model["all"], "buckets": [{k: v for k, v in b.items() if k != "draws"} for b in model["buckets"]]}
     s["on_floor"] = {k: v for k, v in on_floor.items() if k != "chart"}
     print(json.dumps(s, indent=1))
     print("chart:", " ".join(f"{c['minute']}:{c['share']:.2f}" for c in chart if c["share"] is not None))
+    fs = model["train_seasons"]
+    print(f"Holdout {holdout}, {scored['n']} second fouls the model never saw. Outcome: margin change from the second foul to halftime.")
+    print(f"  Model fitted on {fs[0]} to {fs[-1]} misses by {scored['rmse_model']:.3f} points (root mean square error).")
+    print(f"  Baseline of score, clock and team strength misses by {scored['rmse_baseline']:.3f}. Saying no change misses by {scored['rmse_no_change']:.3f}.")
+    for c in scored["calibration"]:
+        print(f"  predicted {c['predicted']:+.2f}, actual {c['actual']:+.2f}, n={c['n']}")
+    for b in model["buckets"]:
+        print(f"Play-on effect to halftime, {b['label']}: {b['effect']:+.2f} points ({b['lo']:+.2f} to {b['hi']:+.2f}), n={b['n']}")
+    print("Does the cost of playing on shrink as the half runs out? " + ("Yes." if model["priced"] else "No. The data cannot price the call."))
+    zero = [b["label"] for b in model["buckets"] if b["lo"] <= 0 <= b["hi"]]
+    if zero:
+        print(f"Bands whose 90% range includes zero, so no cost is proven there: {'; '.join(zero)}.")
+    a, pl = model["all"], model["placebo"]
+    print(f"All bands together: {a['effect']:+.2f} points ({a['lo']:+.2f} to {a['hi']:+.2f}). Check pointed at the margin before the foul: {pl['effect']:+.2f} ({pl['lo']:+.2f} to {pl['hi']:+.2f}).")
 
 
 if __name__ == "__main__":
