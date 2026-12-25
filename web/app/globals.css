@@ -133,7 +133,7 @@ tr.sum td { border-top: 1px solid var(--rule); }
   .band { padding: 30px 0 10px; }
   .band h2 { font-size: 26px; }
   .statrow { justify-content: start; column-gap: 64px; }
-  .pick { grid-template-columns: 1fr 2fr 2fr; gap: 20px; }
+  .pick { grid-template-columns: 1fr 2fr 2fr 2fr; gap: 20px; }
   .cols { grid-template-columns: 1fr 1fr; column-gap: 72px; }
   .narrow { max-width: 880px; }
   .verdict .call { font-size: 44px; }
