@@ -202,25 +202,67 @@ def naive_effect(y, d, X):
     return _ols(np.column_stack([d, X]), y)[0]
 
 
+USABLE = ["habit", "strength_gap", "margin_at_half", "margin_at_foul"]
+
+
 def design(ev):
     """Outcome, treatment, instrument and controls for the points model.
 
-    Outcome: change in the team's margin from the second foul to the final
-    buzzer. Controls: constant, strength gap scaled by share of game left,
-    margin at the foul, share of the half left.
+    Outcome: change in the team's margin from the second foul to halftime.
+    Controls: constant, strength gap scaled by the share of the game that is
+    left before halftime, margin at the foul, share of the half left.
     """
-    e = ev.dropna(subset=["habit", "strength_gap", "final_margin", "margin_at_foul"])
-    y = (e.final_margin - e.margin_at_foul).to_numpy(float)
+    e = ev.dropna(subset=USABLE)
+    y = (e.margin_at_half - e.margin_at_foul).to_numpy(float)
     d = e.played_proxy.to_numpy(float)
     z = e.habit.to_numpy(float)
     X = np.column_stack([
         np.ones(len(e)),
-        (e.strength_gap * e.foul_secs / GAME).to_numpy(float),
+        (e.strength_gap * e.secs_left_in_half / GAME).to_numpy(float),
         e.margin_at_foul.to_numpy(float),
         (e.secs_left_in_half / HALF).to_numpy(float),
     ])
     clusters = (e.season.astype(str) + "_" + e.team_id.astype(str)).to_numpy()
     return y, d, z, X, clusters
+
+
+def predict(coef, d, X):
+    """Margin change the fitted model expects. coef is [d, X...] as returned
+    by iv_effect. Nothing is fitted here."""
+    coef = np.asarray(coef, float)
+    return coef[0] * d + X @ coef[1:]
+
+
+def rmse(pred, y):
+    return float(np.sqrt(np.mean((np.asarray(pred) - np.asarray(y)) ** 2)))
+
+
+def calibration(pred, y, groups=5):
+    """Rows sorted by prediction and cut into equal groups: mean predicted
+    and mean actual in each."""
+    order = np.argsort(pred, kind="stable")
+    return [{"predicted": float(pred[i].mean()), "actual": float(y[i].mean()), "n": int(len(i))}
+            for i in np.array_split(order, groups)]
+
+
+def score_holdout(coef, train, hold):
+    """Score coefficients fitted on train against rows of a season they never
+    saw. The baseline is least squares on the controls alone (score, clock,
+    team strength), also fitted on train only. train and hold are the tuples
+    design() returns."""
+    yt, _, _, Xt, _ = train
+    y, d, _, X, _ = hold
+    base = _ols(Xt, yt)
+    pred = predict(coef, d, X)
+    return {
+        "n": int(len(y)),
+        "rmse_model": rmse(pred, y),
+        "rmse_baseline": rmse(X @ base, y),
+        "rmse_no_change": rmse(np.zeros(len(y)), y),
+        "mean_error": float((pred - y).mean()),
+        "baseline_coef": [float(b) for b in base],
+        "calibration": calibration(pred, y),
+    }
 
 
 def bootstrap(fn, clusters, reps=300, seed=7):
@@ -242,7 +284,7 @@ def placebo_design(ev):
     """Same test pointed at the past: the margin the team had built before the
     second foul. Playing on afterwards cannot cause it, so a clear effect here
     means coach habit is tied to something else about the team."""
-    e = ev.dropna(subset=["habit", "strength_gap", "final_margin", "margin_at_foul"])
+    e = ev.dropna(subset=USABLE)
     y = e.margin_at_foul.to_numpy(float)
     d = e.played_proxy.to_numpy(float)
     z = e.habit.to_numpy(float)
