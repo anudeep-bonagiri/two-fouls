@@ -1,0 +1,44 @@
+"""Teams and players for the picker on the page, from the box scores.
+Usage: python twofouls/roster.py data/raw web/data/roster.json [season ...]
+
+For each season and team: every player with MIN_MINUTES or more, his season
+minutes and his season fouls. The page turns those into fouls per 40 minutes
+and a foul-rate group. Teams with fewer than MIN_GAMES box scores are left
+out. MIN_MINUTES matches the minutes a player needs before the third foul fit
+gives him a foul rate."""
+import json, os, sys
+
+import pandas as pd
+
+MIN_GAMES = 15
+MIN_MINUTES = 100
+SEASONS = [2024, 2025, 2026]
+
+
+def season_roster(box):
+    b = box.assign(minutes=pd.to_numeric(box.minutes, errors="coerce"), fouls=pd.to_numeric(box.fouls, errors="coerce"))
+    b = b.dropna(subset=["athlete_id", "team_location", "minutes"])
+    games = b.groupby("team_id").game_id.nunique()
+    b = b[b.team_id.isin(games[games >= MIN_GAMES].index)]
+    p = b.groupby(["team_id", "athlete_id"]).agg(
+        team=("team_location", "last"), name=("athlete_display_name", "last"),
+        minutes=("minutes", "sum"), fouls=("fouls", "sum")).reset_index()
+    p = p[(p.minutes >= MIN_MINUTES) & p.name.notna()].sort_values(["team", "team_id", "minutes", "name"], ascending=[True, True, False, True])
+    return [[team, [[r.name, int(r.minutes), int(r.fouls)] for r in g.itertuples()]] for (team, _), g in p.groupby(["team", "team_id"], sort=True)]
+
+
+def build(raw, seasons=SEASONS):
+    return {"min_games": MIN_GAMES, "min_minutes": MIN_MINUTES, "seasons": {str(s): season_roster(pd.read_parquet(os.path.join(raw, f"player_box_{s}.parquet"))) for s in seasons}}
+
+
+def write(raw, out_path, seasons=SEASONS):
+    out = build(raw, seasons)
+    with open(out_path, "w") as f:
+        json.dump(out, f, separators=(",", ":"))
+    return out
+
+
+if __name__ == "__main__":
+    out = write(sys.argv[1], sys.argv[2], [int(s) for s in sys.argv[3:]] or SEASONS)
+    for s, teams in out["seasons"].items():
+        print(f"{s}: {len(teams)} teams, {sum(len(t[1]) for t in teams)} players")

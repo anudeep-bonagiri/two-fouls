@@ -7,7 +7,7 @@ import json, os, sys
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import numpy as np
 import pandas as pd
-from twofouls import core
+from twofouls import core, roster
 
 BUCKETS = [("more than 10 minutes left in the half", 600, 1201), ("5 to 10 minutes left", 300, 600), ("under 5 minutes left", 0, 300)]
 CARD = {"season": 2024, "game_id": 401600335, "name": "Mgbako"}
@@ -227,6 +227,8 @@ def main():
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(out, f)
+    # Teams and players for the picker, from the three newest seasons' box scores.
+    roster.write(raw, os.path.join(os.path.dirname(out_path), "roster.json"), seasons[-3:])
     s = dict(out); s["model"] = {"outcome": "halftime", "priced": model["priced"], "shrink": model["shrink"], "placebo": model["placebo"], "all": model["all"], "buckets": [{k: v for k, v in b.items() if k != "draws"} for b in model["buckets"]]}
     s["on_floor"] = {k: v for k, v in on_floor.items() if k != "chart"}
     print(json.dumps(s, indent=1))
