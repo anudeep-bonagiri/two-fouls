@@ -12,9 +12,9 @@ function pctile(a: number[], q: number) {
   return s[Math.min(s.length - 1, Math.max(0, Math.round((q / 100) * (s.length - 1))))];
 }
 
-// Expected final margin for each path. Coefficients are [play effect, constant, strength, margin, share of half left].
+// Expected halftime margin for each path. Coefficients are [play effect, constant, strength, margin, share of half left].
 function paths(b: Bucket, secsLeft: number, margin: number, gap: number) {
-  const x = [1, (gap * (secsLeft + 1200)) / 2400, margin, secsLeft / 1200];
+  const x = [1, (gap * secsLeft) / 2400, margin, secsLeft / 1200];
   const sitOf = (c: number[]) => margin + c[1] * x[0] + c[2] * x[1] + c[3] * x[2] + c[4] * x[3];
   const sits = b.draws.map(sitOf);
   const plays = b.draws.map((c, i) => sits[i] + c[0]);
@@ -65,7 +65,7 @@ function PathBars({ sit, play }: { sit: Path; play: Path }) {
     </div>
   );
   return (
-    <div className="bars" role="img" aria-label={`Expected final margin. Sit: ${pts(sit.v)}, range ${pts(sit.lo)} to ${pts(sit.hi)}. Play: ${pts(play.v)}, range ${pts(play.lo)} to ${pts(play.hi)}.`}>
+    <div className="bars" role="img" aria-label={`Expected halftime margin. Sit: ${pts(sit.v)}, range ${pts(sit.lo)} to ${pts(sit.hi)}. Play: ${pts(play.v)}, range ${pts(play.lo)} to ${pts(play.hi)}.`}>
       {row("Sit", sit, "sit")}
       {row("Play", play, "play")}
       <div className="axis"><span style={{ left: `${X(0)}%`, transform: X(0) > 85 ? "translateX(-100%)" : X(0) < 15 ? "none" : undefined }}>tie game</span></div>
@@ -118,7 +118,7 @@ export default function Page() {
         <div className="lede">
           <h1><span>Sitting a starter</span> <span>with two fouls</span> <span>looks right<span className="pt">.</span></span></h1>
           <p className="sub">
-            Leaving him in <Effect v={all.effect} lo={all.lo} hi={all.hi} verbs={["cost his team", "gained his team"]} /> by the final buzzer, across <B>{num(all.n)}</B>&nbsp;cases, {train[0]} to {train[train.length - 1]}.
+            Leaving him in <Effect v={all.effect} lo={all.lo} hi={all.hi} verbs={["cost his team", "gained his team"]} /> by halftime, across <B>{num(all.n)}</B>&nbsp;cases, {train[0]} to {train[train.length - 1]}.
           </p>
           <p className="sub">
             The same check run on {bt.season} alone: it <Effect v={bt.model.all.effect} lo={bt.model.all.lo} hi={bt.model.all.hi} verbs={["cost", "gained"]} />. {zero ? "That range includes zero, so the size of the cost is not proven." : "That range does not include zero."}
@@ -138,14 +138,14 @@ export default function Page() {
           </div>
           <div className="narrow">
             <p>
-              {c.player} picks up his second foul with <B>{clock(c.secs_left_in_half)}</B> left in the first half. {c.team} trails by <B>{-c.margin_at_foul}</B>. Expected final margin for {c.team}, each way:
+              {c.player} picks up his second foul with <B>{clock(c.secs_left_in_half)}</B> left in the first half. {c.team} trails by <B>{-c.margin_at_foul}</B>. Expected halftime margin for {c.team}, each way:
             </p>
             <PathBars sit={p.sit} play={p.play} />
             <div className="verdict">
               <Chair pose={pose} size={72} />
               <p>
                 <span className="call">{verdict}</span>
-                Playing him on <Effect v={b.coef[0]} lo={b.lo} hi={b.hi} verbs={["costs", "gains"]} /> by the final buzzer.
+                Playing him on <Effect v={b.coef[0]} lo={b.lo} hi={b.hi} verbs={["costs", "gains"]} /> by halftime.
               </p>
             </div>
             <p className="small">
