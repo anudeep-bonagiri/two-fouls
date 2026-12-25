@@ -14,11 +14,22 @@ Setup: `uv venv .venv && uv pip install --python .venv/bin/python pandas pyarrow
 
 ## What the page shows
 
-1. The share of two-foul starters on the floor in each minute of the game, with the jump at halftime.
-2. One real moment: Indiana vs Purdue, January 16, 2024, with sit and play as expected halftime margin, each with a range.
-3. The coach habit model next to the simple comparison, and the result of the same check run on the 2026 season alone.
+1. The bench board: the share of two-foul starters on the floor in each minute of the game. Step the clock past halftime and it jumps from 23% to 95%. The headline states the jump.
+2. One sentence on points: what playing a two-foul starter on is worth by halftime, 2015 to 2025, with its range and one call word. Today the call is "Too close to call". Next to it, how far the model misses the halftime margin on 2026, with and without the play-on term.
+3. One real moment: Indiana vs Purdue, January 16, 2024, Mgbako's second foul, his chance of a third foul before halftime, and what his coach said after.
+4. A season, team and player picker (2023-24 to 2025-26). It gives any player with 100 minutes or more his foul-rate group and that group's chance of a third foul before halftime.
+5. The third foul rates by group, fitted on 2025 and tested on 2026, and the coach habit model next to the simple comparison.
 
-## What the build reports and the page does not show yet
+The picker list comes from `web/data/roster.json`. The main build writes it. `.venv/bin/python -I twofouls/roster.py data/raw web/data/roster.json` writes it alone.
+
+What the player number is and is not:
+
+- It is his group's rate, not a rate of his own. There are three groups.
+- It is the same at every clock time and score. The 2025 fit (1,382 starters) is too small to split each group by the clock. The page shows the rates by clock for all groups together.
+- His group comes from his fouls per 40 minutes over the whole season picked. The fit used each player's other games only.
+- The fitted rates run low. Starters who picked up a third foul in under 60 seconds on the floor are not counted.
+
+## What the build reports
 
 The build prints these and writes them to `web/data/model.json` (`third_foul` and `labels_2026`). `.venv/bin/python -I checks/numbers.py` recounts them from the event table.
 
@@ -39,9 +50,9 @@ The 2026 points effect of playing on, on the same 14,030 second fouls, with two 
 
 ## What is not built
 
-- The team's loss with the backup on the floor. It needs five-man lineups.
-- A per-player foul rate with two fouls.
-- A team and player picker. The page has one game, with sliders for clock and score.
+- The team's loss with the backup on the floor. It needs five-man lineups. The page says so under Methods and limits.
+- A foul rate for one player with two fouls. The page gives his group's rate.
+- A points number that moves with the clock or the score. The data cannot tell whether the effect changes as the half runs out.
 - The site is not deployed.
 
 ## Limits
