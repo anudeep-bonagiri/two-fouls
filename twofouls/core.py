@@ -265,19 +265,66 @@ def score_holdout(coef, train, hold):
     }
 
 
-def bootstrap(fn, clusters, reps=300, seed=7):
-    """Resample whole team-seasons. fn takes row indexes and returns a number
-    or an array. Returns an array of the draws."""
+def cluster_moments(y, d, z, X, clusters, codes=None):
+    """Per team-season sums of cross products of [y, d, z, X]. Every fit here
+    is a function of these sums, so resampling whole team-seasons is a weighted
+    sum of them and thousands of draws are cheap.
+    Returns (codes, G) with G of shape (team-seasons, k, k). Pass codes to keep
+    the same team-season order for a subset of rows."""
+    W = np.column_stack([y, d, z, X])
+    if codes is None:
+        codes = np.unique(clusters)
+    inv = np.searchsorted(codes, clusters)
+    G = np.zeros((len(codes), W.shape[1], W.shape[1]))
+    np.add.at(G, inv, W[:, :, None] * W[:, None, :])
+    return codes, G
+
+
+def iv_from_moments(G):
+    """Same numbers as iv_effect, from summed cross products. One instrument
+    for one treatment, so two stage least squares is (Z'R)^-1 Z'y."""
+    k = G.shape[-1]
+    zx, dx = [2] + list(range(3, k)), [1] + list(range(3, k))
+    return np.linalg.solve(G[..., zx, :][..., :, dx], G[..., zx, 0][..., None])[..., 0]
+
+
+def naive_from_moments(G):
+    k = G.shape[-1]
+    dx = [1] + list(range(3, k))
+    return np.linalg.solve(G[..., dx, :][..., :, dx], G[..., dx, 0][..., None])[..., 0]
+
+
+def resample_counts(n_clusters, reps=2000, seed=7):
+    """How many times each team-season is drawn in each resample."""
     rng = np.random.default_rng(seed)
-    codes, inv = np.unique(clusters, return_inverse=True)
-    order = np.argsort(inv, kind="stable")
-    bounds = np.searchsorted(inv[order], np.arange(len(codes) + 1))
-    draws = []
-    for _ in range(reps):
-        pick = rng.integers(0, len(codes), len(codes))
-        idx = np.concatenate([order[bounds[c]:bounds[c + 1]] for c in pick])
-        draws.append(fn(idx))
-    return np.array(draws)
+    out = np.zeros((reps, n_clusters))
+    for r in range(reps):
+        out[r] = np.bincount(rng.integers(0, n_clusters, n_clusters), minlength=n_clusters)
+    return out
+
+
+def resampled(G, counts):
+    """Summed cross products for each resample: shape (reps, k, k)."""
+    return np.tensordot(counts, G, axes=1)
+
+
+def band_difference(early, late, lo_q=5, hi_q=95):
+    """Does the play-on effect shrink from the early band to the late band?
+    early and late are effect draws from the same resamples, so the difference
+    is taken draw by draw. The answer is "yes" or "no" only when the 90% range
+    of late minus early stays on one side of zero after rounding to the one
+    decimal the page shows. Otherwise it is "cannot tell"."""
+    diff = np.asarray(late, float) - np.asarray(early, float)
+    lo, hi = float(np.percentile(diff, lo_q)), float(np.percentile(diff, hi_q))
+    answer = "yes" if clears_zero(lo, hi) and lo > 0 else "no" if clears_zero(lo, hi) else "cannot tell"
+    return {"lo": lo, "hi": hi, "answer": answer, "share_of_draws_not_shrinking": float((diff <= 0).mean()), "draws": int(len(diff))}
+
+
+def clears_zero(lo, hi):
+    """A range counts as clear of zero only if it still is after rounding to
+    one decimal, the precision the page prints. A range that ends at 0.0 moves
+    across zero with the resampling seed, so it is not proof."""
+    return bool(round(lo, 1) > 0 or round(hi, 1) < 0)
 
 
 def placebo_design(ev):

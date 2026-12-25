@@ -148,18 +148,52 @@ def test_score_holdout_applies_given_coefficients_and_fits_nothing_on_holdout():
     assert p == sorted(p)
 
 
-def test_shrinks_rule():
-    from twofouls.build import shrinks
-    early = {"effect": -1.0, "lo": -1.5, "hi": -0.5}
-    assert shrinks(early, {"effect": -0.9, "lo": -1.4, "hi": 0.1})        # late range includes zero
-    assert shrinks(early, {"effect": -0.4, "lo": -0.6, "hi": -0.2})       # under half the early size
-    assert not shrinks(early, {"effect": -0.9, "lo": -1.4, "hi": -0.3})
+def noisy_rows(n=3000, seed=2):
+    rng = np.random.default_rng(seed)
+    z = rng.uniform(0, 1, n)
+    d = (z + rng.normal(0, 0.4, n) > 0.5).astype(float)
+    X = np.column_stack([np.ones(n), rng.normal(0, 1, n)])
+    y = -0.5 * d + X[:, 1] + rng.normal(0, 3, n)
+    return y, d, z, X, rng.integers(0, 60, n).astype(str)
 
 
-def test_bootstrap_resamples_whole_clusters():
-    clusters = np.array(["a", "a", "b", "c", "c", "c"])
-    draws = core.bootstrap(lambda i: len(i), clusters, reps=50)
-    assert set(draws) <= {3, 4, 5, 6, 7, 8, 9} and len(set(draws)) > 1
+def test_moments_give_the_same_fit_as_least_squares():
+    y, d, z, X, cl = noisy_rows()
+    codes, G = core.cluster_moments(y, d, z, X, cl)
+    assert core.iv_from_moments(G.sum(0)) == pytest.approx(core.iv_effect(y, d, z, X)[1])
+    assert core.naive_from_moments(G.sum(0))[0] == pytest.approx(core.naive_effect(y, d, X))
+    m = X[:, 1] > 0                                         # a subset keeps the same team-season order
+    assert core.cluster_moments(y[m], d[m], z[m], X[m], cl[m], codes)[1].shape == G.shape
+
+
+def test_resampling_draws_whole_team_seasons():
+    y, d, z, X, cl = noisy_rows()
+    codes, G = core.cluster_moments(y, d, z, X, cl)
+    counts = core.resample_counts(len(codes), reps=20, seed=3)
+    assert counts.shape == (20, len(codes)) and (counts.sum(1) == len(codes)).all()
+    c = counts[0].astype(int)
+    idx = np.concatenate([np.repeat(np.flatnonzero(cl == code), k) for code, k in zip(codes, c)])
+    by_rows = core.iv_effect(y[idx], d[idx], z[idx], X[idx])[1]
+    assert core.iv_from_moments(core.resampled(G, counts)[0]) == pytest.approx(by_rows)
+
+
+def test_band_difference_needs_a_range_clear_of_zero():
+    rng = np.random.default_rng(4)
+    early = rng.normal(-1.0, 0.2, 4000)
+    assert core.band_difference(early, early + rng.normal(0.8, 0.1, 4000))["answer"] == "yes"
+    assert core.band_difference(early, early - rng.normal(0.8, 0.1, 4000))["answer"] == "no"
+    noisy = core.band_difference(early, rng.normal(-0.7, 0.3, 4000))    # late looks smaller, but the range includes zero
+    assert noisy["answer"] == "cannot tell" and noisy["lo"] < 0 < noisy["hi"]
+    assert 0 < noisy["share_of_draws_not_shrinking"] < 0.5
+    # The old rule said yes whenever the late range included zero. A late band as large as the early one is not shrinking.
+    same = core.band_difference(early, rng.normal(-1.0, 0.8, 4000))
+    assert same["answer"] == "cannot tell"
+
+
+def test_a_range_that_ends_at_zero_is_not_proof():
+    assert core.clears_zero(-0.49, -0.06) and core.clears_zero(0.06, 0.4)
+    assert not core.clears_zero(-0.49, -0.004)             # prints as 0.0, and crosses zero with another seed
+    assert not core.clears_zero(-0.49, 0.02)
 
 
 @pytest.mark.skipif(not os.path.exists(f"{RAW}/play_by_play_2024.parquet"), reason="raw 2024 season not downloaded")

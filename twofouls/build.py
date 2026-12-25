@@ -17,49 +17,69 @@ def pct(a, q):
     return float(np.percentile(a, q))
 
 
-def fit(y, d, z, X, clusters, reps):
-    """IV effect with a 90% range, the naive effect, and coefficient draws."""
-    tau, beta = core.iv_effect(y, d, z, X)
-    draws = core.bootstrap(lambda i: core.iv_effect(y[i], d[i], z[i], X[i])[1], clusters, reps)
-    naive = core.naive_effect(y, d, X)
-    nd = core.bootstrap(lambda i: core.naive_effect(y[i], d[i], X[i]), clusters, reps)
-    Zm = np.column_stack([z, X])
-    first = float(np.linalg.lstsq(Zm, d, rcond=None)[0][0])
+KEEP = 300  # coefficient draws saved per clock band for the page's sit and play ranges
+
+
+def fit(G, counts):
+    """IV effect with a 90% range, the naive effect, and coefficient draws.
+    G holds the per team-season sums from core.cluster_moments, counts the
+    resamples from core.resample_counts."""
+    total = G.sum(0)
+    beta = core.iv_from_moments(total)
+    boot = core.resampled(G, counts)
+    draws = core.iv_from_moments(boot)
+    nd = core.naive_from_moments(boot)[:, 0]
+    k = total.shape[0]
+    zx = [2] + list(range(3, k))
+    first = float(np.linalg.solve(total[np.ix_(zx, zx)], total[zx, 1])[0])
+    lo, hi = pct(draws[:, 0], 5), pct(draws[:, 0], 95)
     return {
-        "n": int(len(y)), "team_seasons": int(len(set(clusters))),
-        "effect": float(tau), "lo": pct(draws[:, 0], 5), "hi": pct(draws[:, 0], 95),
-        "naive": float(naive), "naive_lo": pct(nd, 5), "naive_hi": pct(nd, 95),
-        "first_stage": first, "share_played": float(d.mean()),
-        "coef": [float(b) for b in beta],
-        "draws": [[round(float(v), 4) for v in row] for row in draws],
+        "n": int(round(total[3, 3])), "team_seasons": int((G[:, 3, 3] > 0).sum()),
+        "effect": float(beta[0]), "lo": lo, "hi": hi, "proven": core.clears_zero(lo, hi),
+        "naive": float(core.naive_from_moments(total)[0]), "naive_lo": pct(nd, 5), "naive_hi": pct(nd, 95),
+        "first_stage": first, "share_played": float(total[1, 3] / total[3, 3]),
+        "coef": [float(v) for v in beta], "resamples": int(len(counts)),
+        "effect_draws": draws[:, 0],
+        "draws": [[round(float(v), 4) for v in row] for row in draws[:KEEP]],
     }
 
 
 def bucket_models(ev, reps):
+    """All bands together, each clock band, and the change from the early band
+    to the late band. Every fit uses the same resampled team-seasons, so the
+    band difference is taken draw by draw."""
     y, d, z, X, cl = core.design(ev)
     left = X[:, 3] * core.HALF
-    out = {"all": fit(y, d, z, X, cl, reps)}
+    codes, G = core.cluster_moments(y, d, z, X, cl)
+    counts = core.resample_counts(len(codes), reps)
+    out = {"all": fit(G, counts)}
     out["all"].pop("draws")
+    out["all"].pop("effect_draws")
     out["buckets"] = []
+    eff = {}
     for label, lo, hi in BUCKETS:
         m = (left >= lo) & (left < hi)
-        f = fit(y[m], d[m], z[m], X[m], cl[m], reps)
+        f = fit(core.cluster_moments(y[m], d[m], z[m], X[m], cl[m], codes)[1], counts)
+        eff[(lo, hi)] = (f["effect"], f.pop("effect_draws"))
         f.update(label=label, min_secs=lo, max_secs=hi)
         out["buckets"].append(f)
+    (e, ed), (l, ld) = eff[(600, 1201)], eff[(0, 300)]
+    out["shrink"] = {"early": e, "late": l, "change": l - e, **core.band_difference(ed, ld)}
     return out
 
 
 def shrinks(early, late):
-    """The rule in docs/DECISIONS.md: the play-on effect counts as shrinking
-    when the under 5 minute range includes zero, or its size is under half of
-    the over 10 minute effect."""
+    """The first rule, kept because checks/core.py still reads model.priced by
+    it. It passes whenever the under 5 minute range includes zero, which is
+    true of any noisy band, so nothing on the page or in the printed answer
+    uses it. The answer comes from model.shrink (core.band_difference)."""
     return bool((late["lo"] <= 0 <= late["hi"]) or abs(late["effect"]) < 0.5 * abs(early["effect"]))
 
 
 def main():
     raw, out_path = sys.argv[1], sys.argv[2]
     seasons = [int(s) for s in sys.argv[3:]] or [2015, 2016, 2017, 2018, 2019, 2020, 2022, 2023, 2024, 2025, 2026]
-    reps = int(os.environ.get("TWOFOULS_REPS", "300"))
+    reps = int(os.environ.get("TWOFOULS_REPS", "4000"))
     holdout = seasons[-1]
     parts, rates, games = [], [], {}
     for s in seasons:
@@ -112,7 +132,9 @@ def main():
     # The real test: coefficients fitted without the holdout season, applied to it.
     scored = core.score_holdout(model["all"]["coef"], core.design(train), core.design(ev[ev.season == holdout]))
     scored = {"season": holdout, "fit_seasons": model["train_seasons"], "coef": model["all"]["coef"], **scored}
-    placebo = fit(*core.placebo_design(train), reps)
+    py, pd_, pz, pX, pcl = core.placebo_design(train)
+    pcodes, pG = core.cluster_moments(py, pd_, pz, pX, pcl)
+    placebo = fit(pG, core.resample_counts(len(pcodes), reps))
     model["placebo"] = {k: placebo[k] for k in ("n", "effect", "lo", "hi")}
     hold = bucket_models(ev[ev.season == holdout], reps)
     for b in hold["buckets"]:
@@ -152,7 +174,7 @@ def main():
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(out, f)
-    s = dict(out); s["model"] = {"outcome": "halftime", "priced": model["priced"], "placebo": model["placebo"], "all": model["all"], "buckets": [{k: v for k, v in b.items() if k != "draws"} for b in model["buckets"]]}
+    s = dict(out); s["model"] = {"outcome": "halftime", "priced": model["priced"], "shrink": model["shrink"], "placebo": model["placebo"], "all": model["all"], "buckets": [{k: v for k, v in b.items() if k != "draws"} for b in model["buckets"]]}
     s["on_floor"] = {k: v for k, v in on_floor.items() if k != "chart"}
     print(json.dumps(s, indent=1))
     print("chart:", " ".join(f"{c['minute']}:{c['share']:.2f}" for c in chart if c["share"] is not None))
@@ -164,13 +186,17 @@ def main():
         print(f"  predicted {c['predicted']:+.2f}, actual {c['actual']:+.2f}, n={c['n']}")
     for b in model["buckets"]:
         print(f"Play-on effect to halftime, {b['label']}: {b['effect']:+.2f} points ({b['lo']:+.2f} to {b['hi']:+.2f}), n={b['n']}")
-    print("Does the cost of playing on shrink as the half runs out? " + ("Yes." if model["priced"] else "No. The data cannot price the call."))
-    zero = [b["label"] for b in model["buckets"] if b["lo"] <= 0 <= b["hi"]]
+    sh = model["shrink"]
+    say = {"yes": "Yes.", "no": "No, it grows.", "cannot tell": "Cannot tell. The data cannot price the call by the clock."}[sh["answer"]]
+    print(f"Does the cost of playing on shrink as the half runs out? {say}")
+    print(f"  Under 5 minutes minus over 10 minutes: {sh['change']:+.2f} points ({sh['lo']:+.2f} to {sh['hi']:+.2f}), {sh['draws']} resamples of whole team-seasons. "
+          f"{sh['share_of_draws_not_shrinking']:.0%} of them show no shrinking.")
+    zero = [b["label"] for b in model["buckets"] if not b["proven"]]
     if zero:
-        print(f"Bands whose 90% range includes zero, so no cost is proven there: {'; '.join(zero)}.")
+        print(f"Bands with no proven cost (90% range reaches zero): {'; '.join(zero)}.")
     a, pl = model["all"], model["placebo"]
-    print(f"All bands together: {a['effect']:+.2f} points ({a['lo']:+.2f} to {a['hi']:+.2f}). Check pointed at the margin before the foul: {pl['effect']:+.2f} ({pl['lo']:+.2f} to {pl['hi']:+.2f}).")
-
+    print(f"All bands together: {a['effect']:+.2f} points ({a['lo']:+.2f} to {a['hi']:+.2f}). {'This range is clear of zero.' if a['proven'] else 'This range reaches zero, so no cost is proven.'}")
+    print(f"Check pointed at the margin before the foul, where playing on can have no effect: {pl['effect']:+.2f} ({pl['lo']:+.2f} to {pl['hi']:+.2f}).")
 
 if __name__ == "__main__":
     main()
