@@ -174,13 +174,14 @@ def team_strength(box):
     return g[["game_id", "team_id", "strength_gap"]]
 
 
-def add_habit(ev, min_other=5):
+def add_habit(ev, min_other=5, played="played_proxy", out="habit"):
     """Coach habit: how often this team played two-foul starters on in its
-    other games that season. The game itself is left out."""
-    grp = ev.groupby(["season", "team_id"]).played_proxy.agg(["sum", "count"])
+    other games that season. The game itself is left out. played names the
+    column that says who played on, out the column to write."""
+    grp = ev.groupby(["season", "team_id"])[played].agg(["sum", "count"])
     ev = ev.join(grp, on=["season", "team_id"])
     other = ev["count"] - 1
-    ev["habit"] = np.where(other >= min_other, (ev["sum"] - ev.played_proxy) / other.clip(lower=1), np.nan)
+    ev[out] = np.where(other >= min_other, (ev["sum"] - ev[played]) / other.clip(lower=1), np.nan)
     return ev.drop(columns=["sum", "count"])
 
 
@@ -205,17 +206,19 @@ def naive_effect(y, d, X):
 USABLE = ["habit", "strength_gap", "margin_at_half", "margin_at_foul"]
 
 
-def design(ev):
+def design(ev, played="played_proxy", habit="habit"):
     """Outcome, treatment, instrument and controls for the points model.
+    played and habit name the columns that say who played on and how often
+    his team plays two-foul starters on.
 
     Outcome: change in the team's margin from the second foul to halftime.
     Controls: constant, strength gap scaled by the share of the game that is
     left before halftime, margin at the foul, share of the half left.
     """
-    e = ev.dropna(subset=USABLE)
+    e = ev.dropna(subset=[habit] + USABLE[1:])
     y = (e.margin_at_half - e.margin_at_foul).to_numpy(float)
-    d = e.played_proxy.to_numpy(float)
-    z = e.habit.to_numpy(float)
+    d = e[played].to_numpy(float)
+    z = e[habit].to_numpy(float)
     X = np.column_stack([
         np.ones(len(e)),
         (e.strength_gap * e.secs_left_in_half / GAME).to_numpy(float),
@@ -342,3 +345,61 @@ def placebo_design(ev):
     ])
     clusters = (e.season.astype(str) + "_" + e.team_id.astype(str)).to_numpy()
     return y, d, z, X, clusters
+
+
+PLAYED_ON_SECS = 60
+GROUPS = ["low", "middle", "high"]
+
+
+def played_on_with_rate(ev, min_minutes):
+    """Starters who played on (60 seconds or more on the floor between the
+    second foul and halftime, from clean substitution records), with each
+    player's fouls per 40 minutes in his other games that season. The game
+    itself is left out of the rate, so the third foul being predicted is never
+    part of it. Players with fewer than min_minutes in other games are dropped."""
+    e = ev[ev.clean & (ev.on_secs_rest_of_half >= PLAYED_ON_SECS)].copy()
+    other_min = e.season_minutes - pd.to_numeric(e.minutes, errors="coerce")
+    e["rate"] = (e.season_fouls - e.final_fouls) / other_min * 40
+    return e[(other_min >= min_minutes) & e.rate.notna()]
+
+
+def rate_group(rate, cuts):
+    """low: at or under the first cut. middle: up to the second. high: above."""
+    return pd.cut(rate, [-1, cuts[0], cuts[1], 1e9], labels=GROUPS).astype(str)
+
+
+def third_foul_fit(rows):
+    """Cut the fit rows into three equal groups by foul rate and take each
+    group's share with a third foul before halftime. Nothing here may see the
+    test season. Cuts are rounded to one decimal so the page can print them."""
+    cuts = [round(float(rows.rate.quantile(q)), 1) for q in (1 / 3, 2 / 3)]
+    g = rows.groupby(rate_group(rows.rate, cuts)).third_before_half.agg(["mean", "size"])
+    return {
+        "cuts": cuts, "n": int(len(rows)), "baseline_rate": float(rows.third_before_half.mean()),
+        "by_group": [{"group": k, "n": int(g.loc[k, "size"]), "rate": float(g.loc[k, "mean"])} for k in GROUPS],
+    }
+
+
+def third_foul_test(fitted, rows):
+    """Score the fitted group rates on rows of a season they never saw.
+    gap_before: how far the one rate for everyone is from each group's real
+    rate, weighted by group size. gap_after: the same for the group's own
+    fitted rate. Brier: mean squared miss per player, lower is better."""
+    pred = {b["group"]: b["rate"] for b in fitted["by_group"]}
+    base = fitted["baseline_rate"]
+    grp = rate_group(rows.rate, fitted["cuts"])
+    y = rows.third_before_half.to_numpy(float)
+    p = grp.map(pred).to_numpy(float)
+    out, before, after = [], 0.0, 0.0
+    for k in GROUPS:
+        yk = y[(grp == k).to_numpy()]
+        n, actual = len(yk), float(yk.mean()) if len(yk) else float("nan")
+        half = 1.645 * (actual * (1 - actual) / n) ** 0.5 if n else float("nan")
+        out.append({"group": k, "n": int(n), "predicted": pred[k], "actual": actual, "actual_lo": actual - half, "actual_hi": actual + half})
+        before += abs(base - actual) * n
+        after += abs(pred[k] - actual) * n
+    return {
+        "n": int(len(y)), "actual_rate": float(y.mean()),
+        "brier_model": float(((p - y) ** 2).mean()), "brier_baseline": float(((base - y) ** 2).mean()),
+        "gap_before": before / len(y), "gap_after": after / len(y), "by_group": out,
+    }

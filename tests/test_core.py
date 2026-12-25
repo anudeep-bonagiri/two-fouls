@@ -203,3 +203,45 @@ def test_real_game_indiana_purdue_2024():
     r = ev[ev.athlete_display_name == "Mackenzie Mgbako"].iloc[0]
     assert r.secs_left_in_half == 930 and r.margin_at_foul == -2
     assert not r.played_proxy and r.final_margin == -21 and r.final_fouls == 2
+
+
+def foul_rows(season, rate, third, n):
+    """n starters who played on, each with the given foul rate in other games."""
+    return pd.DataFrame(dict(season=season, clean=True, on_secs_rest_of_half=300.0, minutes=30.0, final_fouls=3.0,
+                             season_minutes=430.0, season_fouls=3.0 + rate * 10, third_before_half=[i < third for i in range(n)]))
+
+
+def test_foul_rate_leaves_out_the_game_itself_and_needs_minutes_and_floor_time():
+    ev = foul_rows(2025, 4.0, 1, 2)
+    ev.loc[1, ["season_minutes", "season_fouls"]] = [100.0, 9.0]        # 70 other minutes: too few
+    sat = foul_rows(2025, 4.0, 0, 1).assign(on_secs_rest_of_half=59.0)   # under 60 seconds on the floor
+    unclean = foul_rows(2025, 4.0, 0, 1).assign(clean=False)
+    rows = core.played_on_with_rate(pd.concat([ev, sat, unclean], ignore_index=True), 100)
+    assert len(rows) == 1
+    assert rows.rate.iloc[0] == pytest.approx(4.0)   # (43 - 3) fouls in (430 - 30) minutes, per 40
+
+
+def test_third_foul_groups_are_fitted_on_one_season_and_only_scored_on_the_other():
+    fit = pd.concat([foul_rows(2025, 2.0, 10, 100), foul_rows(2025, 3.0, 20, 100), foul_rows(2025, 5.0, 30, 100)], ignore_index=True)
+    test = pd.concat([foul_rows(2026, 2.0, 5, 50), foul_rows(2026, 3.0, 10, 50), foul_rows(2026, 5.0, 25, 100)], ignore_index=True)
+    fitted = core.third_foul_fit(core.played_on_with_rate(fit, 100))
+    c = fitted["cuts"]
+    assert 2.0 <= c[0] < 3.0 <= c[1] < 5.0 and fitted["baseline_rate"] == pytest.approx(0.2)
+    assert [b["rate"] for b in fitted["by_group"]] == pytest.approx([0.1, 0.2, 0.3])
+    t = core.third_foul_test(fitted, core.played_on_with_rate(test, 100))
+    assert [(b["group"], b["n"]) for b in t["by_group"]] == [("low", 50), ("middle", 50), ("high", 100)]
+    assert [b["predicted"] for b in t["by_group"]] == pytest.approx([0.1, 0.2, 0.3])   # from 2025, not refitted
+    assert [b["actual"] for b in t["by_group"]] == pytest.approx([0.1, 0.2, 0.25])
+    assert t["gap_before"] == pytest.approx((0.1 * 50 + 0 * 50 + 0.05 * 100) / 200)
+    assert t["gap_after"] == pytest.approx(0.05 * 100 / 200)
+    y = test.third_before_half.to_numpy(float)
+    assert t["brier_baseline"] == pytest.approx(((0.2 - y) ** 2).mean())
+
+
+def test_design_and_habit_take_the_on_floor_label():
+    ev = pd.DataFrame(dict(season=2026, team_id=1, played_proxy=[True, False] * 4, played_floor=[False] * 6 + [True] * 2,
+                           strength_gap=1.0, margin_at_half=3, margin_at_foul=1, secs_left_in_half=600))
+    ev = core.add_habit(ev, played="played_floor", out="habit_floor")
+    assert ev.habit_floor.iloc[0] == pytest.approx(2 / 7) and ev.habit_floor.iloc[7] == pytest.approx(1 / 7)
+    _, d, z, _, _ = core.design(ev, "played_floor", "habit_floor")
+    assert d.tolist() == [0.0] * 6 + [1.0] * 2 and z[0] == pytest.approx(2 / 7)
