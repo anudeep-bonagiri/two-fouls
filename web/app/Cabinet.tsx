@@ -89,18 +89,18 @@ export default function Cabinet(p: Props) {
             {bench
               ? <>Two fouls: <span className="n">{half === 1 ? p.dark : p.lit}</span> in <span className="n">100</span> {half === 1 ? "sit until the horn." : "play."}</>
               : <><span className="who">{p.name}</span> plays on: <Count store={store} first={dark0} /> in <span className="n">100</span> get a third foul.</>}
-            <span className="sr"> {p.before}% lit, then {p.after}%.</span>
+            <span className="sr">{` ${p.before}%, then ${p.after}%.`}</span>
           </h1>
           {bench && <p className="sub"><span>{p.sub}</span></p>}
         </div>
         <div className="side">
-          <button className="snd" onClick={p.onSound}>Sound: {p.sound ? "on" : "off"}</button>
+          <button className="snd" onClick={p.onSound}>{`Horn sound: ${p.sound ? "on" : "off"}`}</button>
           <p className="clock"><span className="n">{big.split(":").map((x, i) => (i ? [<span key="c" className="co">:</span>, x] : x))}</span> <span className="cl">{small}</span></p>
         </div>
       </header>
 
       <p className="key">
-        <span><i className="on" />{bench ? "On the floor" : "No third foul"}</span>
+        <span><i className="on" />{bench ? "Playing" : "No third foul"}</span>
         <span><i />{bench ? "Sitting" : "Third foul"}</span>
       </p>
 
@@ -109,12 +109,14 @@ export default function Cabinet(p: Props) {
       </div>
 
       <p className="line"><span>{p.line}</span></p>
-      <p className="sr" aria-live="polite"><span data-testid="lit">{p.lit}%</span> lit</p>
+      <p className="sr" aria-live="polite"><span data-testid="lit">{`${p.lit}%`}</span> lit</p>
 
       <div className="lip">
-        <button ref={key} className="horn" onClick={press} aria-label={bench && half === 1 ? "Horn. Ends the first half." : bench ? "Horn. Loads one player." : "Horn. Runs his hundred first halves again."}><span>Horn</span></button>
-        {bench && <span className="tag">Bench</span>}
-        <span className="cue" aria-hidden="true">{bench && half === 1 ? "Press it" : bench ? "Press again" : "Run it again"}</span>
+        <button ref={key} className="horn" onClick={press} aria-label={bench && half === 1 ? "Horn. Ends the first half." : bench ? "Horn. Loads one player." : "Horn. Runs his hundred first halves again."}>{bench && half === 1 ? <span className="two">Halftime<br />horn</span> : <span>Horn</span>}</button>
+        {/* One fallen lamp in the tray per dark socket, so the tray says its own count. */}
+        {bench && <span className="tag">{`Bench: ${p.dark}`}</span>}
+        <span className="seat">Chair six</span>
+        <span className="cue" aria-hidden="true">{bench && half === 1 ? "Press" : bench ? "Press again" : "Run it again"}</span>
       </div>
       <div ref={tray} className="tray">
         {bench && half === 2 && <p className="back"><span className="n">{p.lit}</span> in 100 on the floor</p>}

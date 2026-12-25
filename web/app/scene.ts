@@ -89,7 +89,8 @@ export class Scene {
     const t = tray.getBoundingClientRect(), h = horn.getBoundingClientRect();
     const cs = W < 700 ? 72 : 96;
     this.g = { W, H, top: t.top - o.top, floor: t.bottom - o.top, hx: h.left - o.left + h.width / 2, hy: h.top - o.top + h.height / 2, hr: h.width / 2, cx: W - cs - Math.max(14, W * 0.05), cs };
-    const r = Math.max(Math.min(8, W / 48), Math.min(24, d * 0.4));
+    // Lamps are sized so the full heap of 77 fills about half the tray and never climbs out of it.
+    const r = Math.max(7, Math.min(22, d * 0.5, Math.sqrt((W * t.height * 0.5) / (77 * Math.PI))));
     if (this.M && r !== this.r) for (const b of this.bodies) this.M.Body.scale(b, r / this.r, r / this.r);
     this.r = r;
     this.walls();
@@ -187,7 +188,7 @@ export class Scene {
   kick() {
     if (!this.M || this.still) return;
     for (const b of this.bodies) {
-      this.M.Body.setVelocity(b, { x: (Math.random() - 0.5) * 5, y: -(7 + Math.random() * 5) });
+      this.M.Body.setVelocity(b, { x: (Math.random() - 0.5) * 5, y: -(4 + Math.random() * 3) });
       this.M.Body.setAngularVelocity(b, (Math.random() - 0.5) * 0.5);
     }
   }
@@ -196,7 +197,7 @@ export class Scene {
     if (!this.M || this.still) return;
     for (const b of this.bodies) {
       const dx = b.position.x - x, dy = b.position.y - y, d = Math.hypot(dx, dy);
-      if (d < 90) this.M.Body.setVelocity(b, { x: (dx / (d || 1)) * 3, y: -(3 + (1 - d / 90) * 6) });
+      if (d < 90) this.M.Body.setVelocity(b, { x: (dx / (d || 1)) * 3, y: -(2 + (1 - d / 90) * 4) });
     }
   }
 
@@ -237,7 +238,7 @@ export class Scene {
           const b = this.bodies[Math.floor(Math.random() * this.bodies.length)];
           if (b.speed < 0.3 && (!pick || b.position.y < pick.position.y)) pick = b;
         }
-        if (pick) m.Body.setVelocity(pick, { x: (Math.random() - 0.5) * 0.8, y: -2.4 });
+        if (pick) m.Body.setVelocity(pick, { x: (Math.random() - 0.5) * 0.8, y: -2 });
       }
     }
     this.last = now;
@@ -250,6 +251,11 @@ export class Scene {
     const dpr = this.el.canvas.width / (this.g.W || 1);
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
     c.clearRect(0, 0, this.g.W, this.g.H);
+    // A lamp drops through the cabinet and is seen only in the tray. Nothing is ever drawn over the sockets or the lettering.
+    c.save();
+    c.beginPath();
+    c.rect(0, this.g.top, this.g.W, this.g.floor - this.g.top);
+    c.clip();
     this.drawChair(c, now);
     c.lineWidth = 1.5;
     c.strokeStyle = PAPER;
@@ -264,6 +270,7 @@ export class Scene {
       c.lineTo(x + Math.cos(a) * r * 0.72, y + Math.sin(a) * r * 0.72);
       c.stroke();
     }
+    c.restore();
   }
 
   private drawChair(c: CanvasRenderingContext2D, now: number) {

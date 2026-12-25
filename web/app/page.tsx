@@ -143,11 +143,11 @@ export default function Page() {
         data={minutes} minute={minute} mode={mode} mask={mask} move={move} chair={chair} lit={lit} dark={mode === "bench" ? 100 - lit : fouls}
         before={share(19)} after={share(20)} name={player[0]} clock={boardClock}
         sound={sound} onSound={() => setSound((s) => !s)} onHorn={onHorn} onMinute={onMinute} onMethods={openMethods}
-        sub={<>Men&apos;s college basketball. {num(of.clean)} starters, {of.seasons.map(yr).join(" and ")}, ESPN play-by-play.</>}
+        sub={<><b>{`Sit or play? ${call}.`}</b>{`Men’s college basketball. ${num(of.clean)} starters, ${of.seasons.map(yr).join(" and ")}.`}</>}
         line={mode === "player"
           ? <>Each lamp is one first half of his. The dark ones fell with a third foul before halftime.</>
           : minute < 20
-            ? <>Press the horn: same fouls, <b>{share(20)}</b> in 100 play.</>
+            ? <>After the horn, only <b>{100 - share(20)}</b> in 100 sit.</>
             : <>Same fouls as before the horn. <span className="nb">Second-half</span> lamps count every starter who had two fouls by halftime.</>}
       />
 
