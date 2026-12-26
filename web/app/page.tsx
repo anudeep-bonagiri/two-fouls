@@ -237,10 +237,10 @@ export default function Page() {
               <div><span className="cap">His fouls</span><N>{c.final_fouls}</N></div>
             </div>
             <p>
-              He sat until halftime. {c.team} went from down <B>{-c.margin_at_foul}</B> to down <B>{-c.margin_at_half}</B> at the half and lost by <B>{-c.final_margin}</B>. He finished the game with <B>{c.final_fouls}</B> fouls.
+              He sat for about 12 minutes and came back with <B>3:33</B> left in the half (<a href="https://www.thedailyhoosier.com/woodson-acknowledges-he-should-have-played-mackenzie-mgbako-with-two-fouls" target="_blank" rel="noopener noreferrer">The Daily Hoosier</a>). {c.team} went from down <B>{-c.margin_at_foul}</B> to down <B>{-c.margin_at_half}</B> at the half and lost by <B>{-c.final_margin}</B>. He finished the game with <B>{c.final_fouls}</B> fouls.
             </p>
             <h3>One game is one game</h3>
-            <p>That season {c.team} played a two-foul starter on before halftime in <B>{c.team_played_on}</B> of <B>{c.team_events}</B> cases. There are no substitution records for <B>2024</B>, so sat here means he was not named in any play between the foul and halftime. The model cannot say this game would have gone another way.</p>
+            <p>That season {c.team} played a two-foul starter on before halftime in <B>{c.team_played_on}</B> of <B>{c.team_events}</B> cases. There are no substitution records for <B>2024</B>, so a starter counts as sat when no play names him between the foul and halftime. None names {last}, so the count has him as sat and misses his last minutes of the half. The model cannot say this game would have gone another way.</p>
           </div>
         </details>
 
@@ -305,7 +305,7 @@ export default function Page() {
               </tbody>
             </table>
             <p>
-              In <B>{bt.season}</B>, <B>{num(bt.benched)}</B> starters were benched until halftime after a second foul. <B>{num(bt.benched_three_or_fewer)}</B> of them (<B>{pc(bt.benched_three_or_fewer / bt.benched)}</B>) finished with three fouls or fewer, and <B>{num(bt.benched_fouled_out)}</B> (<B>{pc(bt.benched_fouled_out / bt.benched)}</B>) fouled out. Of the <B>{num(bt.played_on)}</B> who played on, <B>{num(bt.played_on_fouled_out)}</B> (<B>{pc(bt.played_on_fouled_out / bt.played_on)}</B>) fouled out.
+              In <B>{bt.season}</B>, <B>{num(bt.benched)}</B> starters were on the floor for under a minute between the second foul and halftime. <B>{num(bt.benched_three_or_fewer)}</B> of them (<B>{pc(bt.benched_three_or_fewer / bt.benched)}</B>) finished with three fouls or fewer, and <B>{num(bt.benched_fouled_out)}</B> (<B>{pc(bt.benched_fouled_out / bt.benched)}</B>) fouled out. Of the <B>{num(bt.played_on)}</B> who were on for longer, <B>{num(bt.played_on_fouled_out)}</B> (<B>{pc(bt.played_on_fouled_out / bt.played_on)}</B>) fouled out.
             </p>
           </div>
         </details>
