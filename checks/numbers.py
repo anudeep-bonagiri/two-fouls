@@ -1,7 +1,7 @@
 """numbers: every number the entry claims, rerun and checked against the event table.
 
 Run from the repo root: .venv/bin/python -I checks/numbers.py
-Reads the committed web/data/model.json and data/events.parquet (written by twofouls/build.py).
+Reads the committed web/data/model.json, web/data/planning.json and data/events.parquet (written by twofouls/build.py).
 Exits 0 only when the goal is met. Prints one line.
 
 What it expects in model.json:
@@ -106,6 +106,49 @@ sl = m["sat"]
 if (sl["sat"], sl["under_10"], sl["under_20"]) != (len(sat), low10, low20):
     stop(f"{low10} and {low20} of {len(sat)} starters who never came back under 10 and 20 in 100", sl)
 
+# 1b. The planning number: every fitted rate raised by one share, the prize count, what sitting gave up, and the one test on 2026-27.
+pl = json.load(open("web/data/planning.json"))
+plan = {g["group"]: g["per_40"] for g in pl["by_group"]}
+for g, r in rates.items():
+    if abs(plan[g] - r * pl["raise"]) > 1e-6:
+        stop(f"{g}: the fitted {r:.3f} raised by {pl['raise']:.3f}", plan[g])
+for b in pl["prize"]["by_risk"]:
+    can = [min(s / 60, -math.log(1 - b["risk"]) / plan[g] * 40) for g, s in zip(sat.group, sat.secs_left_in_half)]
+    whole = sum(1 - math.exp(-plan[g] * s / 2400) < b["risk"] for g, s in zip(sat.group, sat.secs_left_in_half))
+    if (pl["prize"]["sat"], b["whole_half"]) != (len(sat), whole) or abs(b["minutes_each"] - sum(can) / len(can)) > 0.01:
+        stop(f"{whole} of {len(sat)} under {b['risk']}, {sum(can) / len(can):.2f} minutes each", b)
+season = e[(e.season == 2026) & (e.secs_left_in_half >= 60)]
+for b in pl["sitting"]["bands"]:
+    r = season[(season.secs_left_in_half >= b["min_secs"]) & (season.secs_left_in_half < b["max_secs"])]
+    a, c = r[r.on_secs_rest_of_half == 0], r[r.on_secs_rest_of_half > 0]
+    out = [round(float((x.final_fouls >= 5).mean()), 6) for x in (a, c)]
+    if (b["sat"], b["came_back"]) != (len(a), len(c)) or out != [round(b["fouled_out_sat"], 6), round(b["fouled_out_came_back"], 6)]:
+        stop(f"{b['label']}: {len(a)} sat, {len(c)} came back, fouled out {out}", b)
+
+pt = pl["test"]
+if os.path.exists("data/raw/play_by_play_2027.parquet"):
+    import hashlib
+    if hashlib.sha256(open("data/raw/play_by_play_2027.parquet", "rb").read()).hexdigest() == pt["play_by_play_sha256"]:
+        sys.path.insert(0, ROOT)
+        from twofouls import core, planning
+        now = core.stayed_on(core.with_rate(planning.season_events("data/raw", *planning.TEST), t["min_minutes"]))
+        now = now.assign(group=["low" if r <= cuts[0] else "middle" if r <= cuts[1] else "high" for r in now.rate])
+        gap = {"planned": 0.0, "fitted": 0.0}; miss = dict(gap)
+        for k in plan:
+            r = now[now.group == k]
+            for q in mins:
+                real = real_share(r, q)
+                for name, rate in (("planned", plan[k]), ("fitted", rates[k])):
+                    d = (real - (1 - math.exp(-rate * q / 40))) * len(r) / len(now) / len(mins)
+                    gap[name] += d; miss[name] += abs(d)
+        at20 = sum(len(now[now.group == k]) * real_share(now[now.group == k], -math.log(0.8) / plan[k] * 40) for k in plan) / len(now)
+        saw = [pt["n"], pt["gap_planned"], pt["gap_fitted"], pt["miss_planned"], pt["miss_fitted"], next(x["real"] for x in pt["risk_check"] if x["risk"] == 0.2)]
+        want = [len(now), gap["planned"], gap["fitted"], miss["planned"], miss["fitted"], at20]
+        if any(abs(a - b) > 0.002 for a, b in zip(saw, want)):
+            stop(f"the 2026-27 test recounted: {want}", saw)
+        if pt["marks"]["passed"] != (abs(want[1]) <= 0.02 and want[3] < want[4] and at20 <= 0.22):
+            stop("marks that follow from the recount", pt["marks"])
+
 # 2. The points model on 2026, once with the no-lineup rule and once with real on-floor seconds.
 lab = m.get("labels_2026")
 if not isinstance(lab, dict):
@@ -120,4 +163,5 @@ if lab.get("agree") is not overlap:
 
 print(f"ok numbers: third foul by minutes on the floor, 2026, n={len(test)}: his group's rate misses the real share by {own * 100:.1f} in 100, one rate for all by {one * 100:.1f}; "
       f"{low20} of {len(sat)} who never came back were under 20% for all the time left; "
+      f"planning rates {pl['raise'] * 100 - 100:.0f}% higher, 2026-27 n={pt['n']}: real {pt['gap_planned'] * 100:+.1f} in 100 from the plan, {pt['gap_fitted'] * 100:+.1f} from the fit; "
       f"2026 effect rule {lab['rule']['effect']:.2f} vs on-floor {lab['on_floor']['effect']:.2f}, agree={overlap}")

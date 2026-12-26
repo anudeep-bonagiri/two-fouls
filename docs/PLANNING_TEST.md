@@ -52,4 +52,16 @@ If it fails, the page keeps the fitted numbers and this file says so.
 
 ## Result
 
-Not run yet.
+Run once on December 26, 2026, on commit a9a3801. It passed all three marks. 3,627 starters, 582 third fouls, from the 2,547 games with a two-foul starter.
+
+| Mark | Planned | Fitted, for comparison | Needed |
+|---|---|---|---|
+| Average gap, real minus the number | +0.9 in 100 | +4.4 in 100 | -2 to +2 |
+| Average miss | 3.4 in 100 | 4.6 in 100 | smaller than the fitted one |
+| Really had a third foul at the 20 in 100 minutes | 21.6 in 100 | | 22 or less |
+
+No mark on these: the real share was above the plan at 8 of 15 points, and above the fitted number at 14 of 15. The other risks came out at 10.7 for 10, 16.0 for 15, 28.3 for 25 and 33.4 for 30.
+
+Where it is weak: the low foul-rate group. At its 6.0 minutes 25.3 in 100 had a third foul (90% range 21.8 to 28.7), not 20. The middle group came out at 20.3 and the high group at 19.7. The plan was not changed after seeing this. The page prints the 2026-27 figure beside every answer, and says to lean shorter when it ran over the risk picked.
+
+`checks/numbers.py` recounts this result with its own code.
