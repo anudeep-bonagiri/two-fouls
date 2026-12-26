@@ -2,8 +2,9 @@
 Usage: python twofouls/roster.py data/raw web/data/roster.json [season ...]
 
 For each season and team: every player with MIN_MINUTES or more, his season
-minutes and his season fouls. The page turns those into fouls per 40 minutes
-and a foul-rate group. Teams with fewer than MIN_GAMES box scores are left
+minutes and his season fouls, then the names of those who played less. The
+page turns minutes and fouls into fouls per 40 minutes and a foul-rate group,
+and says "not enough minutes" for the rest. Teams with fewer than MIN_GAMES box scores are left
 out. MIN_MINUTES matches the minutes a player needs before the third foul fit
 gives him a foul rate."""
 import json, os, sys
@@ -23,8 +24,9 @@ def season_roster(box):
     p = b.groupby(["team_id", "athlete_id"]).agg(
         team=("team_location", "last"), name=("athlete_display_name", "last"),
         minutes=("minutes", "sum"), fouls=("fouls", "sum")).reset_index()
-    p = p[(p.minutes >= MIN_MINUTES) & p.name.notna()].sort_values(["team", "team_id", "minutes", "name"], ascending=[True, True, False, True])
-    return [[team, [[r.name, int(r.minutes), int(r.fouls)] for r in g.itertuples()]] for (team, _), g in p.groupby(["team", "team_id"], sort=True)]
+    p = p[(p.minutes >= 1) & p.name.notna()].sort_values(["team", "team_id", "minutes", "name"], ascending=[True, True, False, True])
+    return [[team, [[r.name, int(r.minutes), int(r.fouls)] for r in g.itertuples() if r.minutes >= MIN_MINUTES],
+             [r.name for r in g.itertuples() if r.minutes < MIN_MINUTES]] for (team, _), g in p.groupby(["team", "team_id"], sort=True)]
 
 
 def build(raw, seasons=SEASONS):

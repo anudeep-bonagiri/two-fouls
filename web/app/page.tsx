@@ -2,6 +2,7 @@
 import { Children, useEffect, useMemo, useRef, useState } from "react";
 import model from "../data/model.json";
 import roster from "../data/roster.json";
+import { TAGLINE } from "./tagline";
 import Cabinet, { type Minute, type Move } from "./Cabinet";
 import type { ChairPose } from "./scene";
 
@@ -32,7 +33,7 @@ function Unproven({ v, lo, hi }: { v: number; lo: number; hi: number }) {
 }
 
 type Player = [name: string, minutes: number, fouls: number];
-type Team = [team: string, players: Player[]];
+type Team = [team: string, players: Player[], few: string[]];
 const seasons = roster.seasons as unknown as Record<string, Team[]>;
 const tf = model.third_foul;
 // The player number: group and clock band, over every starter who was on the floor at all after the second foul.
@@ -93,7 +94,7 @@ export default function Page() {
   const methods = useRef<HTMLDetailsElement>(null);
 
   const teams = seasons[season];
-  const players = (teams.find((t) => t[0] === team) ?? teams[0])[1];
+  const [, players, few] = teams.find((t) => t[0] === team) ?? teams[0];
   const player = players[Math.min(idx, players.length - 1)];
   const g = groupOf(player);
   const k = cell(g.name, band);
@@ -193,9 +194,10 @@ export default function Page() {
               <b>{cap(g.name)} foul-rate group, second foul with {bandLabel}.</b> {player[0]}: <B>{g.rate.toFixed(1)}</B> fouls per 40 minutes over <B>{num(player[1])}</B> minutes in {yr(season)}.
             </p>
             <p className="small">
-              Fitted on {tc.fit_seasons.join(", ")}: <B>{num(tc.fit.n)}</B> starters who played on after a second foul, <B>{num(k.fit.n)}</B> of them in this group and clock band. In {tc.test_season}, a season the fit did not use, the real figure for this group and band was <B>{in100(k.test.actual)}</B> in 100 (<span className="nb">{in100(k.test.actual_lo)} to {in100(k.test.actual_hi)}</span>, <B>{num(k.test.n)}</B> starters). Over all clock times this group is at <B>{in100(g.all.rate)}</B> in 100. The number does not move with the score. Pick any team and player with {tc.min_minutes} minutes or more.
+              Fitted on {tc.fit_seasons.join(", ")}: <B>{num(tc.fit.n)}</B> starters who played on after a second foul, <B>{num(k.fit.n)}</B> of them in this group and clock band. In {tc.test_season}, a season the fit did not use, the real figure for this group and band was <B>{in100(k.test.actual)}</B> in 100 (<span className="nb">{in100(k.test.actual_lo)} to {in100(k.test.actual_hi)}</span>, <B>{num(k.test.n)}</B> starters). Over all clock times this group is at <B>{in100(g.all.rate)}</B> in 100. The number does not move with the score.
               {!isCard && <>{" "}<button className="reset" onClick={() => pick(() => { setSeason(cardSeason); setTeam(c.team); setIdx(cardIdx); setBand(cardBand); })}>Back to {last}</button></>}
             </p>
+            {few.length > 0 && <p className="small"><b>Not enough minutes</b> for a number (under {tc.min_minutes}), {team}, {yr(season)}: {few.join(", ")}.</p>}
           </div>
 
           <div className="worth">
@@ -217,6 +219,7 @@ export default function Page() {
       </section>
 
       <div className="below wrap">
+        <p className="lead">{TAGLINE}</p>
         <details id="game">
           <summary>One real case: {c.team} vs {c.opponent}, {day}</summary>
           <div>

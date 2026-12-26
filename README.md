@@ -41,7 +41,7 @@ The page is then in `web/out`. To look at it: `npx next dev` in `web`, then http
 1. The bench board: the share of two-foul starters on the floor in each minute of the game. Step the clock past halftime and it jumps from 23% to 95%. The headline states the jump.
 2. One sentence on points: what playing a two-foul starter on is worth by halftime, 2015 to 2025, with its range and one call word. Today the call is "Too close to call". Next to it, how far the model misses the halftime margin on 2026, with and without the play-on term.
 3. One real moment: Indiana vs Purdue, January 16, 2024, Mgbako's second foul, his chance of a third foul before halftime, and what his coach said after.
-4. A season, team, player and clock picker (2023-24 to 2025-26). It gives any player with 100 minutes or more his foul-rate group and the chance of a third foul before halftime for that group and that part of the half. The clock has three bands: more than 10 minutes left, 5 to 10, under 5.
+4. A season, team, player and clock picker (2023-24 to 2025-26). It names the players on the team with under 100 minutes and says they do not have enough for a number. It gives any other player his foul-rate group and the chance of a third foul before halftime for that group and that part of the half. The clock has three bands: more than 10 minutes left, 5 to 10, under 5.
 5. The third foul rates by group and clock, fitted on 2025, each with the real 2026 figure under it, and the coach habit model next to the simple comparison.
 
 The picker list comes from `web/data/roster.json`. The main build writes it. `.venv/bin/python -I twofouls/roster.py data/raw web/data/roster.json` writes it alone.

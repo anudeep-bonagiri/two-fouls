@@ -87,7 +87,7 @@ export default function Cabinet(p: Props) {
           <h1>
             {/* The bench figure is the file's number from the first frame. Only a player's own count ticks as his lamps fall. */}
             {bench
-              ? <>Two fouls: <span className="n">{half === 1 ? p.dark : p.lit}</span> in <span className="n">100</span> {half === 1 ? "sit until the horn." : "play."}</>
+              ? <>Two fouls: <span className="n">{half === 1 ? p.dark : p.lit}</span> in <span className="n">100</span> {half === 1 ? "are sitting." : "play."}</>
               : <><span className="who">{p.name}</span> plays on: <Count store={store} first={dark0} /> in <span className="n">100</span> get a third foul.</>}
             <span className="sr">{` ${p.before}%, then ${p.after}%.`}</span>
           </h1>

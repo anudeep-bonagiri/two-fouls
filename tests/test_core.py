@@ -276,7 +276,7 @@ def test_design_and_habit_take_the_on_floor_label():
     assert d.tolist() == [0.0] * 6 + [1.0] * 2 and z[0] == pytest.approx(2 / 7)
 
 
-def test_roster_keeps_players_with_enough_minutes_and_real_teams():
+def test_roster_splits_players_by_minutes_and_keeps_real_teams():
     from twofouls import roster
     rows = []
     for g in range(roster.MIN_GAMES):
@@ -284,4 +284,4 @@ def test_roster_keeps_players_with_enough_minutes_and_real_teams():
         rows.append({"game_id": g, "team_id": 1, "team_location": "Home U", "athlete_id": 11, "athlete_display_name": "Few Minutes", "minutes": "2", "fouls": "1"})
     rows.append({"game_id": 0, "team_id": 2, "team_location": "One Game College", "athlete_id": 20, "athlete_display_name": "Visitor", "minutes": "200", "fouls": "4"})
     out = roster.season_roster(pd.DataFrame(rows))
-    assert out == [["Home U", [["Big Minutes", 30 * roster.MIN_GAMES, 3 * roster.MIN_GAMES]]]]
+    assert out == [["Home U", [["Big Minutes", 30 * roster.MIN_GAMES, 3 * roster.MIN_GAMES]], ["Few Minutes"]]]
