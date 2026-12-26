@@ -84,10 +84,15 @@ def test_add_on_floor_and_chart():
 
 
 def test_habit_leaves_out_own_game():
-    ev = pd.DataFrame({"season": 2024, "team_id": 1, "played_proxy": [True, False, False, False, False, False, True]})
+    # Rows 0 and 1 are two starters from the same game. Neither may count toward the other's habit.
+    ev = pd.DataFrame({"season": 2024, "team_id": 1, "game_id": [1, 1, 2, 3, 4, 5, 6, 7],
+                       "played_proxy": [True, True, False, False, False, False, False, True]})
     h = core.add_habit(ev, min_other=5).habit
-    assert h.iloc[0] == pytest.approx(1 / 6) and h.iloc[1] == pytest.approx(2 / 6)
-    assert core.add_habit(ev.head(4), min_other=5).habit.isna().all()
+    assert h.iloc[0] == pytest.approx(1 / 6) and h.iloc[1] == pytest.approx(1 / 6)
+    assert h.iloc[2] == pytest.approx(3 / 7) and h.iloc[7] == pytest.approx(2 / 7)
+    # Five other second fouls are not enough. It takes five other games.
+    few = pd.DataFrame({"season": 2024, "team_id": 1, "game_id": [1, 1, 1, 2, 2, 2, 3], "played_proxy": True})
+    assert core.add_habit(few, min_other=5).habit.isna().all()
 
 
 def test_team_strength_leaves_out_own_game():
@@ -268,7 +273,7 @@ def test_third_foul_by_group_and_clock_is_fitted_on_one_season_and_scored_on_the
 
 
 def test_design_and_habit_take_the_on_floor_label():
-    ev = pd.DataFrame(dict(season=2026, team_id=1, played_proxy=[True, False] * 4, played_floor=[False] * 6 + [True] * 2,
+    ev = pd.DataFrame(dict(season=2026, team_id=1, game_id=range(8), played_proxy=[True, False] * 4, played_floor=[False] * 6 + [True] * 2,
                            strength_gap=1.0, margin_at_half=3, margin_at_foul=1, secs_left_in_half=600))
     ev = core.add_habit(ev, played="played_floor", out="habit_floor")
     assert ev.habit_floor.iloc[0] == pytest.approx(2 / 7) and ev.habit_floor.iloc[7] == pytest.approx(1 / 7)

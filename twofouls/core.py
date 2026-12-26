@@ -176,13 +176,18 @@ def team_strength(box):
 
 def add_habit(ev, min_other=5, played="played_proxy", out="habit"):
     """Coach habit: how often this team played two-foul starters on in its
-    other games that season. The game itself is left out. played names the
-    column that says who played on, out the column to write."""
-    grp = ev.groupby(["season", "team_id"])[played].agg(["sum", "count"])
-    ev = ev.join(grp, on=["season", "team_id"])
-    other = ev["count"] - 1
-    ev[out] = np.where(other >= min_other, (ev["sum"] - ev[played]) / other.clip(lower=1), np.nan)
-    return ev.drop(columns=["sum", "count"])
+    other games that season. Every second foul from the same game is left
+    out, not only the row's own, and the team needs min_other other games
+    with a two-foul starter. played names the column that says who played on,
+    out the column to write."""
+    team, game = ["season", "team_id"], ["season", "team_id", "game_id"]
+    val = ev[played].astype(float)
+    t_sum, t_n = val.groupby([ev[c] for c in team]).transform("sum"), val.groupby([ev[c] for c in team]).transform("size")
+    g_sum, g_n = val.groupby([ev[c] for c in game]).transform("sum"), val.groupby([ev[c] for c in game]).transform("size")
+    other_games = ev.groupby(team).game_id.transform("nunique") - 1
+    ev = ev.copy()
+    ev[out] = np.where(other_games >= min_other, (t_sum - g_sum) / (t_n - g_n).clip(lower=1), np.nan)
+    return ev
 
 
 def _ols(X, y):
