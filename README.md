@@ -77,7 +77,7 @@ The same test by group alone (`third_foul`), for starters who were on the floor 
 
 - Players are split into three groups by fouls per 40 minutes in their other games that season: low (up to 2.9), middle (up to 3.7), high (above 3.7). A player needs 100 minutes in other games.
 - The groups and their rates are fitted on 2025 only. That is 1,382 starters from the 1,440 games in 2025 that have substitution rows. No earlier season has any. This is a small base.
-- Tested on 2026, 6,070 starters the fit never saw. Predicted and actual: low 9.0% and 11.8%, middle 11.3% and 11.6%, high 16.9% and 20.2%.
+- Tested on 2026, 6,070 starters the fit did not use. Predicted and actual: low 9.0% and 11.8%, middle 11.3% and 11.6%, high 16.9% and 20.2%.
 - One rate for everyone (12.4%) misses a group's real rate by 3.4 in 100. The group's own rate misses by 2.2. Brier score 0.1256 against 0.1272.
 - What it does not show: low and middle had the same real rate in 2026, so only the high group stands apart. All rates ran higher in 2026 (14.9% overall) than the 2025 fit expected.
 
