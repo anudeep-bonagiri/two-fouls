@@ -37,3 +37,10 @@ seasons that pass checks 1 and 2 (lineup-free rule usable): [2015, 2024, 2025, 2
 total time 2.1s
 SPIKE PASS
 ```
+
+## 2026-12-26 14:00 PASS command: `.venv/bin/python -I checks/numbers.py`
+Commit: a477e18
+Exit 0 in 1 s
+```
+ok numbers: third foul by minutes on the floor, 2026, n=8550: his group's rate misses the real share by 2.3 in 100, one rate for all by 6.4; 2203 of 5039 who never came back were under 20% for all the time left; 2026 effect rule -0.46 vs on-floor -0.27, agree=True
+```
