@@ -1,12 +1,20 @@
 # Two Fouls
 
-Most starters with two fouls sit just before halftime. Almost all are back just after it. Here is what the data can and cannot say about that.
+Your starter has two fouls. How many more minutes can he play before halftime, at the risk you pick?
 
 Live page: https://anudeepb.tech/hackathon/aqx
 
-![Two boards of 100 lamps. One minute before halftime 75 in 100 two-foul starters sit. When the second half starts, 4 do.](docs/media/halftime.png)
+![The first screen: Mackenzie Mgbako has two fouls. Give him up to 4:30 more before halftime. 31 lamps for the 15:30 left, 9 lit.](docs/media/answer.png)
 
-It is for men's college basketball coaches. Pick a team, a player and how many more minutes he would play before halftime. It gives the chance he picks up a third foul, and how many minutes it takes to reach 1 in 5.
+It is for men's college basketball coaches. Pick a player, the time left and the risk of a third foul you accept. The page gives him a number of minutes, then what sitting gave up in 2025-26.
+
+- **The minutes held up on a season they had not seen.** The pass mark was [written down first](docs/PLANNING_TEST.md). At a 20 in 100 risk, 21.6 in 100 of 3,627 starters in 2026-27 really had a third foul by then.
+- **Sitting costs minutes and saves few foul-outs.** With more than 10 minutes left, starters who sat to halftime played 3.6 fewer minutes than those who came back in. They fouled out 13 times in 100, against 14. Coaches chose who sat, so this is a count, not proof.
+- **It is common.** In 2025-26, 5,039 starters with a minute or more left never came back before halftime. At 20 in 100, 1,854 of them could have played every second left.
+
+Most coaches sit him anyway, until the horn:
+
+![Two boards of 100 lamps. One minute before halftime 75 in 100 two-foul starters sit. When the second half starts, 4 do.](docs/media/halftime.png)
 
 ## Quick start
 
@@ -27,6 +35,7 @@ The page is then in `web/out`. To look at it: `npx next dev` in `web`, then http
 
 - [`twofouls/core.py`](twofouls/core.py): finds each starter's second foul in the play-by-play (`second_foul_events`), rebuilds who was on the floor from substitution rows (`add_on_floor`), compares coaches by how often they played two-foul starters in their other games (`add_habit`, then `iv_effect`, and `iv_from_moments` for the 4,000 redraws), fits the third foul rate per minute on the floor for each foul-rate group (`third_foul_fit`), and scores it on the next season against a Kaplan-Meier curve (`third_foul_test`).
 - [`twofouls/build.py`](twofouls/build.py): runs all of it on 11 seasons with pandas and numpy and writes `web/data/model.json`.
+- [`twofouls/planning.py`](twofouls/planning.py): the minutes on the first screen. It learns how much to raise the fitted rates (`learn_raise`), scores them once on 2026-27 (`score`, `verdict`), and counts what sitting gave up (`sitting`) and how many could have stayed on (`prize`).
 - [`checks/`](checks): the checks that recount the numbers and click through the page.
 - [`web/app/page.tsx`](web/app/page.tsx): the page, a static Next.js site. The falling lamps are matter-js bodies in [`web/app/scene.ts`](web/app/scene.ts). It has no server, no key and no login.
 
@@ -34,19 +43,20 @@ The page is then in `web/out`. To look at it: `npx next dev` in `web`, then http
 
 - `sh scripts/fetch.sh` downloads men's college basketball play-by-play and box scores (ESPN data, sportsdataverse release files) for 11 seasons, 2015 to 2026 without 2021. About 800 MB.
 - `.venv/bin/python -I spike/spike.py data/raw` checks that fouls name the player, that a starter's second foul can be timed, and that substitution records exist.
-- `sh scripts/fetch.sh 2027` adds the season being played now. Only the picker reads it.
-- `.venv/bin/python -I twofouls/build.py data/raw web/data/model.json` builds every number the site shows.
+- `sh scripts/fetch.sh 2027` adds the season being played now. The picker reads it, and the planning number was tested on it.
+- `.venv/bin/python -I twofouls/build.py data/raw web/data/model.json` builds the fitted rates, the board, the points and the picker.
+- `.venv/bin/python -I twofouls/planning.py learn` builds the planning rates, what sitting gave up and the count of who could have stayed on. The test on 2026-27 is stored in `web/data/planning.json` and does not run twice.
 
 ## What the page shows
 
-![The board one minute before halftime: 25 of 100 lamps lit, 75 dark and in the bench tray](docs/media/page.png)
+1. The answer: up to how many more minutes he can play before halftime. It takes a season (2023-24 to 2026-27), a team, a player, the time left and a risk of 10, 15, 20, 25 or 30 in 100. The minutes use the planning rates and are rounded down to the half minute. If the whole time left is under the risk, it says play him to halftime. The real 2026-27 figure for his group is printed beside it. Under it: what sitting gave up, how many starters could have stayed on at that risk, and the points call.
+2. The bench board: the share of two-foul starters on the floor at each minute mark. At 1:00 left in the first half it is 25%. At the start of the second half it is 96%. Starters with fewer fouls, counted at the same marks in the same games, are at 75% and 96%.
+3. One sentence on points: what playing a two-foul starter on is worth by halftime, 2015 to 2025, with its range and one call word. Today the call is "Too close to call". It is one answer for all starters, not for the player picked. Next to it, how far the model misses the halftime margin on 2026, with and without the play-on term.
+4. One real moment: Indiana vs Purdue, January 16, 2024, Mgbako's second foul, his chance of a third foul before halftime, and what his coach said after.
+5. The same question the other way round: pick the minutes he plays before halftime: 2, 4, 6, 8 or 10 more. The 2026-27 minutes run through December 23, 2026. The rates are still fitted on 2024-25 and checked on 2025-26. It gives the player his foul-rate group, the chance of a third foul for that many minutes, the planning number beside it, and how many minutes it takes that group to reach 1 in 5. It names the players on the team with under 100 minutes and says they do not have enough for a number.
+6. The third foul chance by group and minutes, each with the planning number and the real 2025-26 and 2026-27 figures under it, and the coach habit model next to the simple comparison.
 
-1. The bench board: the share of two-foul starters on the floor at each minute mark. At 1:00 left in the first half it is 25%. At the start of the second half it is 96%. Starters with fewer fouls, counted at the same marks in the same games, are at 75% and 96%.
-2. One sentence on points: what playing a two-foul starter on is worth by halftime, 2015 to 2025, with its range and one call word. Today the call is "Too close to call". It is one answer for all starters, not for the player picked. Next to it, how far the model misses the halftime margin on 2026, with and without the play-on term.
-3. One real moment: Indiana vs Purdue, January 16, 2024, Mgbako's second foul, his chance of a third foul before halftime, and what his coach said after.
-4. A season, team and player picker (2023-24 to 2026-27, newest first) and the minutes he plays before halftime: 2, 4, 6, 8 or 10 more. The 2026-27 minutes run through December 23, 2026. The rates are still fitted on 2024-25 and checked on 2025-26. It gives the player his foul-rate group, the chance of a third foul for that many minutes, and how many minutes it takes that group to reach 1 in 5. It names the players on the team with under 100 minutes and says they do not have enough for a number.
-5. The third foul chance by group and minutes, each with the real 2025-26 figure under it, and the coach habit model next to the simple comparison.
-6. One count from the fitted rates, not a result: in 2025-26, 5,039 starters with a foul rate and a minute or more left never came back before halftime. Even playing every second left, 2,203 of them had under a 20 in 100 chance of a third foul, and 878 had under 10. It does not say what playing them would have done to the score. No coach has used the page yet.
+The count of 1,854 comes from the planning rates. By the lower fitted rates it is 2,203. Either way it does not say what playing them would have done to the score. No coach has used the page yet.
 
 A new season keeps the same player, also when he changed teams. The pick is in the page address, so a reload or a shared link opens on it.
 
@@ -58,14 +68,38 @@ What the player number is and is not:
 - It counts minutes on the floor, not minutes on the clock. Bench time adds nothing.
 - It does not move with the score.
 - It comes from starters whose coach let them play with two fouls. A player his coach would not trust may do worse.
-- Few starters stay on long, so the 10 minute figures rest on few of them. The page shows how many beside each one.
+- Few starters stay on long, so the 10 minute figures rest on few of them. By 10 minutes there were 55, 34 and 17 in 2025-26.
 - His group comes from his fouls per 40 minutes over the whole season picked. The fit used each player's other games only. Early in a season it can still move: of the 3,422 players with 100 minutes by December 23, 2025, 24% ended that season in another group.
 
 ## What the build reports
 
 The build prints these and writes them to `web/data/model.json`. `.venv/bin/python -I checks/numbers.py` recounts `third_foul`, `sat` and `labels_2026` from the event table with its own code. Seasons are named by the year they end in: 2026 is 2025-26.
 
-Third foul before halftime by foul-rate group and minutes on the floor (`third_foul`). This is the number on the page:
+The planning number (`web/data/planning.json`), the minutes on the first screen:
+
+- The fitted rates below read low. One likely reason: the 2024-25 files have substitution records only from February 11 on, and two-foul starters foul faster early in the season.
+- So every rate is raised by one share, 18.2%, learned on 2025-26 games through December 23, 2025.
+- Tested once on 2026-27 games through December 23, 2026: 3,627 starters. The real chance was 0.9 in 100 above the plan on average, and 4.4 above the fitted number. All three marks held.
+- Weak spot: starters who rarely foul. At their 6.0 minutes 25 in 100 had a third foul, not 20.
+- The test covers November and December only. After December 23 last season the rates ran lower, so the plan should be on the careful side then. That is not tested on a new season.
+
+| Risk picked | Really had a third foul, 2026-27 | Low group | Middle group | High group |
+|---|---|---|---|---|
+| 10 in 100 | 10.7 | 2.8 min | 2.2 min | 1.3 min |
+| 15 in 100 | 16.0 | 4.3 min | 3.4 min | 2.0 min |
+| 20 in 100 | 21.6 | 6.0 min | 4.6 min | 2.7 min |
+| 25 in 100 | 28.3 | 7.7 min | 6.0 min | 3.5 min |
+| 30 in 100 | 33.4 | 9.5 min | 7.4 min | 4.3 min |
+
+What sitting gave up (`sitting`), 2025-26, by time left at the second foul. Minutes are set against each starter's average in his other games:
+
+| Left | Fewer minutes if he sat | Fouled out, sat | Fouled out, came back |
+|---|---|---|---|
+| More than 10 minutes | 3.6 (3.2 to 3.9) | 13 in 100 of 852 | 14 in 100 of 2,647 |
+| 5 to 10 minutes | 2.1 (1.8 to 2.4) | 12 in 100 of 1,892 | 11 in 100 of 2,820 |
+| 1 to 5 minutes | 1.5 (1.3 to 1.8) | 11 in 100 of 2,295 | 11 in 100 of 2,378 |
+
+Third foul before halftime by foul-rate group and minutes on the floor (`third_foul`). This is the first fit, still on the page under the board:
 
 - Every starter with clean substitution records who was on the floor at all between his second foul and halftime. The rule looks at floor time only, never at whether he fouled.
 - Players are split into three groups by fouls per 40 minutes in their other games that season: low (up to 2.9), middle (up to 3.8), high (above 3.8). A player needs 100 minutes in other games.
@@ -83,7 +117,7 @@ Third foul before halftime by foul-rate group and minutes on the floor (`third_f
 | 1 in 5 after | 7.1 minutes | 5.5 minutes | 3.2 minutes |
 
 - On average over the table, his group's figure misses the real one by 2.3 in 100. One rate for everyone misses by 6.4.
-- What it does not show: 2026 ran higher than the fit at all 15 points. By 10 minutes only 55, 34 and 17 starters were still on the floor.
+- It read low: 2026 ran higher than the fit at all 15 points. That is why the first screen uses the planning number. By 10 minutes only 55, 34 and 17 starters were still on the floor.
 - Starters who stayed on and starters who sat and came back foul at about the same rate: 2.08 third fouls per 40 minutes on the floor before he first came out, 1.95 after he came back.
 - How late the second foul came matters little once minutes are counted: 1.9 third fouls per 40 minutes on the floor with more than 10 minutes left, 2.1 with 5 to 10, 2.2 with under 5.
 
@@ -117,7 +151,7 @@ The points effect of playing on, 2015 to 2025 (`model.all`):
 
 - Ken Pomeroy tracks how much coaches play two-foul starters. His 2020-21 figure, 23% of the minutes left in the half, is quoted by [Hoop Vision](https://hoopvision.substack.com/p/foul-trouble-and-the-auto-bench). The figure here is 25%.
 - For the NBA the answers differ. [Maymin, Maymin and Shen](https://engineering.nyu.edu/news/rethinking-foul-trouble) found that coaches may be right to sit him. [Daniel Walco's 2018 dissertation](https://knowledge.uchicago.edu/records/430gm-j9h95) found the opposite: the team does better with him on the court.
-- New here: a comparison of coaches over 11 college seasons, and a third foul chance by minutes played, tested on a season it had not seen.
+- New here: a number of minutes at a risk the coach picks, tested on a season it had not seen, and a comparison of coaches over 11 college seasons.
 
 ## Licence
 
