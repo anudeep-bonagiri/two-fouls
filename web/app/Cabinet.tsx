@@ -93,7 +93,7 @@ export default function Cabinet(p: Props) {
               : <><span className="who">{p.name}</span> plays on: <Count store={store} first={dark0} /> in <span className="n">100</span> get a third foul.</>}
             <span className="sr">{` ${p.before}%, then ${p.after}%.`}</span>
           </h1>
-          {bench && <p className="sub"><span>{p.sub}</span></p>}
+          {p.sub && <p className="sub"><span>{p.sub}</span></p>}
         </div>
         <div className="side">
           <button className="snd" onClick={p.onSound}>{`Horn sound: ${p.sound ? "on" : "off"}`}</button>

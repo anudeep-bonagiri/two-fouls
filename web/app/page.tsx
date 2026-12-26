@@ -29,12 +29,18 @@ function Effect({ v, lo, hi, verbs }: { v: number; lo: number; hi: number; verbs
 
 // The same effect when its range reaches zero: nothing is proven, so the sentence leads with that.
 function Unproven({ v, lo, hi }: { v: number; lo: number; hi: number }) {
-  return <>has no proven cost by halftime. The estimate is <B>{one(v)}&nbsp;points</B> {v < 0 ? "lost" : "gained"} (from a {one(lo)} point cost to a {one(hi)} point gain)</>;
+  return <>has no proven cost by halftime. The estimate is <B>{one(v)}&nbsp;points</B>{+one(v) === 0 ? "" : v < 0 ? " lost" : " gained"} (from a {one(lo)} point cost to a {one(hi)} point gain)</>;
 }
 
 type Player = [name: string, minutes: number, fouls: number];
 type Team = [team: string, players: Player[], few: string[]];
 const seasons = roster.seasons as unknown as Record<string, Team[]>;
+// Newest first. A season newer than the test season is still being played, so its minutes stop at the newest box score.
+const seasonList = Object.keys(seasons).sort((a, b) => +b - +a);
+const through = roster.through as Record<string, string>;
+const longDay = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+const REPO = "https://github.com/anudeep-bonagiri/two-fouls";
+const HOOP_VISION = "https://hoopvision.substack.com/p/foul-trouble-and-the-auto-bench";
 const tf = model.third_foul;
 // The player number: group and clock band, over every starter who was on the floor at all after the second foul.
 const tc = model.third_foul_clock;
@@ -106,7 +112,10 @@ export default function Page() {
   const lo = +all.lo.toFixed(1), hi = +all.hi.toFixed(1);
   const call = hi < 0 ? "Sit" : lo > 0 ? "Play" : "Too close to call";
   const last = c.player.split(" ").pop();
-  const day = new Date(`${c.date}T12:00:00Z`).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+  const day = longDay(c.date);
+  const live = +season > tc.test_season;
+  const slr = model.sat_low_risk;
+  const slrBands = [...new Set(slr.cells.map((x) => x.label))];
   const cutText = [`up to ${tf.cuts[0]}`, `${tf.cuts[0]} to ${tf.cuts[1]}`, `above ${tf.cuts[1]}`];
 
 
@@ -132,7 +141,7 @@ export default function Page() {
     clearTimeout(timer.current);
     if (mode === "player") { move.current = "player"; setRoll((r) => r + 1); }
     else if (minute >= 20) toPlayer();
-    else { move.current = "horn"; setMinute(20); timer.current = window.setTimeout(toPlayer, 2400); }
+    else { move.current = "horn"; setMinute(20); timer.current = window.setTimeout(toPlayer, 4500); }
   };
   const onMinute = (m: number) => { clearTimeout(timer.current); move.current = "scrub"; setMode("bench"); setMinute(m); };
   const pick = (f: () => void) => { clearTimeout(timer.current); f(); toPlayer(); };
@@ -144,7 +153,9 @@ export default function Page() {
         data={minutes} minute={minute} mode={mode} mask={mask} move={move} chair={chair} lit={lit} dark={mode === "bench" ? 100 - lit : fouls}
         before={share(19)} after={share(20)} name={player[0]} clock={boardClock}
         sound={sound} onSound={() => setSound((s) => !s)} onHorn={onHorn} onMinute={onMinute} onMethods={openMethods}
-        sub={<><b>{`Sit or play? ${call}.`}</b>{`Men’s college basketball. ${num(of.clean)} starters, ${of.seasons.map(yr).join(" and ")}.`}</>}
+        sub={mode === "player"
+          ? (isCard ? <>Example: {c.team} vs {c.opponent}, {day}. Change the season and team below.</> : null)
+          : <><b>{`Sit or play? ${call}.`}</b>{`Men’s college basketball. ${num(of.clean)} starters, ${of.seasons.map(yr).join(" and ")}.`}</>}
         line={mode === "player"
           ? <>Each lamp is a starter with a foul rate like his. Dark is a third foul before halftime.</>
           : minute < 20
@@ -160,11 +171,11 @@ export default function Page() {
             <span className="end">Play</span><i className="arw r" data-lit={lo > 0} aria-hidden="true" />
           </div>
           <div className="prompt">
-            <p className="cap">Home player number</p>
+            <p className="cap">Pick your player</p>
             <div className="pick">
               <label><span className="cap">Season</span>
                 <select data-testid="season" value={season} onChange={(e) => pick(() => pickSeason(e.target.value))}>
-                  {Object.keys(seasons).map((s) => <option key={s} value={s}>{yr(s)}</option>)}
+                  {seasonList.map((s) => <option key={s} value={s}>{yr(s)}{+s > tc.test_season ? ", so far" : ""}</option>)}
                 </select>
               </label>
               <label><span className="cap">Team</span>
@@ -191,10 +202,10 @@ export default function Page() {
             <h2>If he plays on: his chance of a third foul before halftime</h2>
             <p className="big" data-testid="third-chance"><N>{fouls}</N> in 100</p>
             <p data-testid="foul-group">
-              <b>{cap(g.name)} foul-rate group, second foul with {bandLabel}.</b> {player[0]}: <B>{g.rate.toFixed(1)}</B> fouls per 40 minutes over <B>{num(player[1])}</B> minutes in {yr(season)}.
+              <b>{cap(g.name)} foul-rate group, second foul with {bandLabel}.</b> {player[0]}: <B>{g.rate.toFixed(1)}</B> fouls per 40 minutes over <B>{num(player[1])}</B> minutes in {yr(season)}{live && <>, through {longDay(through[season])}</>}.
             </p>
             <p className="small">
-              Fitted on {tc.fit_seasons.join(", ")}: <B>{num(tc.fit.n)}</B> starters who played on after a second foul, <B>{num(k.fit.n)}</B> of them in this group and clock band. In {tc.test_season}, a season the fit did not use, the real figure for this group and band was <B>{in100(k.test.actual)}</B> in 100 (<span className="nb">{in100(k.test.actual_lo)} to {in100(k.test.actual_hi)}</span>, <B>{num(k.test.n)}</B> starters). Over all clock times this group is at <B>{in100(g.all.rate)}</B> in 100. The number does not move with the score.
+              {live && <>The rates are not from {yr(season)}. They are still fitted on {tc.fit_seasons.map(yr).join(", ")} and checked on {yr(tc.test_season)}. </>}Fitted on {tc.fit_seasons.join(", ")}: <B>{num(tc.fit.n)}</B> starters who played on after a second foul, <B>{num(k.fit.n)}</B> of them in this group and clock band. In {tc.test_season}, a season the fit did not use, the real figure for this group and band was <B>{in100(k.test.actual)}</B> in 100 (<span className="nb">{in100(k.test.actual_lo)} to {in100(k.test.actual_hi)}</span>, <B>{num(k.test.n)}</B> starters). Over all clock times this group is at <B>{in100(g.all.rate)}</B> in 100. The number does not move with the score.
               {!isCard && <>{" "}<button className="reset" onClick={() => pick(() => { setSeason(cardSeason); setTeam(c.team); setIdx(cardIdx); setBand(cardBand); })}>Back to {last}</button></>}
             </p>
             {few.length > 0 && <p className="small"><b>Not enough minutes</b> for a number (under {tc.min_minutes}), {team}, {yr(season)}: {few.join(", ")}.</p>}
@@ -220,6 +231,9 @@ export default function Page() {
 
       <div className="below wrap">
         <p className="lead">{TAGLINE}</p>
+        <p data-testid="sat-count">
+          A count, not a result: in {yr(slr.season)}, <B>{num(slr.sat_low_risk)}</B> starters sat out the rest of the half (under a minute on the floor) after a second foul with {slrBands.join(" or ")}. Among starters in the same foul-rate groups who stayed on then, fewer than <B>{in100(slr.under)}</B> in 100 got a third foul before halftime ({slr.cells.map((x) => `${x.group} group ${(x.actual * 100).toFixed(1)}`).join(", ")}). It does not say what playing them would have done. No coach has used this page yet.
+        </p>
         <details id="game">
           <summary>One real case: {c.team} vs {c.opponent}, {day}</summary>
           <div>
@@ -264,7 +278,7 @@ export default function Page() {
               </tbody>
             </table>
             <p className="small">
-              Tested on <B>{num(tc.test.n)}</B> starters in {tc.test_season}. One rate for everyone (<B>{pc(tc.baseline_rate)}</B>) misses a cell&apos;s real rate by <B>{(tc.test.gap_one_rate * 100).toFixed(1)}</B> in 100. His group&apos;s rate alone misses by <B>{(tc.test.gap_group * 100).toFixed(1)}</B>. Group and clock together miss by <B>{(tc.test.gap_group_and_clock * 100).toFixed(1)}</B>. The fit is small: <B>{num(tc.fit.n)}</B> starters from the <B>{num(tf.fit.games_with_subs)}</B> games in {tc.fit_seasons.join(", ")} with substitution records. It uses one term for the group and one for the clock, so the nine figures are not nine separate counts. {tc.test_season} ran higher than the fit in most cells.
+              Tested on <B>{num(tc.test.n)}</B> starters in {tc.test_season}. One rate for everyone (<B>{pc(tc.baseline_rate)}</B>) misses a cell&apos;s real rate by <B>{(tc.test.gap_one_rate * 100).toFixed(1)}</B> in 100. His group&apos;s rate alone misses by <B>{(tc.test.gap_group * 100).toFixed(1)}</B>. Group and clock together miss by <B>{(tc.test.gap_group_and_clock * 100).toFixed(1)}</B>. The fit is small: <B>{num(tc.fit.n)}</B> starters from the <B>{num(tf.fit.games_with_subs)}</B> games in {tc.fit_seasons.join(", ")} with substitution records and a two-foul starter. It uses one term for the group and one for the clock, so the nine figures are not nine separate counts. {tc.test_season} ran higher than the fit in most cells.
             </p>
             <p className="small">
               <B>{num(tc.fit.short_stays)}</B> of the fitted starters and <B>{num(tc.test.short_stays)}</B> of the {tc.test_season} starters were on for under {tf.played_on_secs} seconds before they came out. They count whether or not they fouled. A starter left in for the rest of the half has longer to foul than this figure allows for.
@@ -279,7 +293,7 @@ export default function Page() {
               <div><span className="cap">Simple comparison (biased)</span><N>{pts(all.naive)}</N><span className="small"><Rng lo={all.naive_lo} hi={all.naive_hi} /></span></div>
               <div><span className="cap">Coach habit model</span><N>{pts(all.effect)}</N><span className="small"><Rng lo={all.lo} hi={all.hi} /></span></div>
             </div>
-            <p>Coaches choose who to trust with two fouls, so comparing players who sat with players who played is biased. This model compares coaches instead: how often a coach played two-foul starters on in his other games that season. Points are the change in margin from the second foul to halftime.</p>
+            <p>Coaches choose who to trust with two fouls, so comparing players who sat with players who played is biased. This model compares coaches instead: how often a coach played two-foul starters on in his other games that season. Every second foul from the game itself is left out, and the team needs five other games with one. Points are the change in margin from the second foul to halftime.</p>
             <table>
               <thead>
                 <tr><th className="cap">Points from playing on</th><th className="cap">Coach habit model</th><th className="cap">Simple (biased)</th></tr>
@@ -315,15 +329,16 @@ export default function Page() {
           <div className="small">
             <p>Check on the method: the same model pointed at the margin before the foul, which playing on cannot cause, gives <B>{pts(model.model.placebo.effect)}</B> (<Rng lo={model.model.placebo.lo} hi={model.model.placebo.hi} />).</p>
             <p>Does the effect change with the clock? Under 5 minutes minus over 10 minutes is <B>{pts(shrink.change)}</B> points (<Rng lo={shrink.lo} hi={shrink.hi} />). That range includes zero.</p>
-            <p>The bench board: share of two-foul starters on the floor in each minute after their second foul. Each lamp is 1% of those starters. Lit is on the floor. <B>{num(of.clean)}</B> starters in the {of.seasons.join(" and ")} seasons, from games with substitution records. <B>{of.dropped_unclean}</B> more were dropped because their substitution records did not add up. Over the whole stretch they were on the floor for <B>{pc(of.share_of_rest_of_first_half_played)}</B> of the time left before halftime and <B>{pc(of.share_of_second_half_played)}</B> of the second half. Second-half lamps count every starter who had two fouls by halftime. Some have more by then.</p>
+            <p>The bench board: share of two-foul starters on the floor in each minute after their second foul. Each lamp is 1% of those starters. Lit is on the floor. <B>{num(of.clean)}</B> starters in the {of.seasons.join(" and ")} seasons, from games with substitution records. <B>{of.dropped_unclean}</B> more were dropped because their substitution records did not add up. Over the whole stretch they were on the floor for <B>{pc(of.share_of_rest_of_first_half_played)}</B> of the time left before halftime and <B>{pc(of.share_of_second_half_played)}</B> of the second half. Ken Pomeroy&apos;s 2020-21 count was <B>23%</B> of minutes left in the half (<a href={HOOP_VISION} target="_blank" rel="noopener noreferrer">Hoop Vision</a>). Second-half lamps count every starter who had two fouls by halftime. Some have more by then.</p>
             <p>The player board: the hundred lamps show the fitted rate for his foul-rate group and clock band as a count. They are not his own games. Which lamps fall is drawn at random. How many fall is not.</p>
-            <p>The player number: his group comes from his fouls per 40 minutes over the whole season picked. The fitted groups used each player&apos;s other games only. The chance is for starters who played on. It is not the chance for a starter who sits.</p>
+            <p>The player number: his group comes from his fouls per 40 minutes over the whole season picked. The fitted groups used each player&apos;s other games only. For {yr(seasonList[0])} the minutes run through {longDay(through[seasonList[0]])}, and the rates are still the ones fitted on {tc.fit_seasons.map(yr).join(", ")} and checked on {yr(tc.test_season)}. The chance is for starters who played on. It is not the chance for a starter who sits.</p>
             <p>Limits: for seasons before <B>2025</B> a starter counts as played if he is named in any play between his second foul and halftime. That rule agrees with substitution records <B>{pc(of.proxy_agreement)}</B> of the time. Coach habit may still be tied to things the model does not see, such as bench depth. The tool does not measure how much a team loses with the backup on the floor. That needs all five players on the floor for each team. Men&apos;s games only. First half only.</p>
-            <p>Data: {model.source}. Seasons {model.seasons.join(", ")}.</p>
+            <p>Data: {model.source}. Seasons {model.seasons.join(", ")}. The picker also reads {yr(seasonList[0])} box scores.</p>
           </div>
         </details>
         <footer className="foot">
-          <span>Two Fouls.</span> <a href="#methods" onClick={openMethods}>Methods and limits</a>
+          <span>Two Fouls.</span> <a href="#methods" onClick={openMethods}>Methods and limits</a>{" "}
+          <a href={REPO} target="_blank" rel="noopener noreferrer">Code: github.com/anudeep-bonagiri/two-fouls</a>
         </footer>
       </div>
     </main>
