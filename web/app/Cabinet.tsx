@@ -84,7 +84,7 @@ export default function Cabinet(p: Props) {
     <section ref={cab} className={`cab${bench ? "" : " player"}${shake ? " shake" : ""}`} data-testid="board" data-mode={p.mode}>
       <header className="sign">
         <div className="say">
-          <h1>
+          <h2>
             {/* The bench figure is the file's number from the first frame. Only a player's own count ticks as his lamps fall. */}
             {bench
               ? p.minute === 20
@@ -92,7 +92,7 @@ export default function Cabinet(p: Props) {
                 : <>Two fouls: <span className="n">{half === 1 ? p.dark : p.lit}</span> in <span className="n">100</span> {half === 1 ? "are sitting." : "play."}</>
               : <><span className="who">{p.name},</span> {p.mins} more minutes: <Count store={store} first={dark0} /> in <span className="n">100</span> get a third foul.</>}
             <span className="sr">{` ${p.before}%, then ${p.after}%.`}</span>
-          </h1>
+          </h2>
           {p.sub && <p className="sub"><span>{p.sub}</span></p>}
         </div>
         <div className="side">

@@ -23,22 +23,38 @@ function stop(expected, saw) { console.log(`FAIL edges: expected ${expected}; sa
     const wide = await page.evaluate(() => document.documentElement.scrollWidth);
     if (wide > 390) stop('no sideways scroll at 390 px', `${wide} px wide`);
 
-    // 2. First phone screen: at most 60 words, and the one control is on it.
+    // 2. First phone screen: the answer and every picker, in at most 60 words. The three facts come after the pickers, the board with the clock strip after them.
     const words = await page.evaluate(() => {
-      const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT); let n = 0, node;
+      const w = document.createTreeWalker(document.querySelector('.answer'), NodeFilter.SHOW_TEXT); let n = 0, node;
       while ((node = w.nextNode())) {
-        const el = node.parentElement; if (!el || !node.textContent.trim()) continue;
+        const el = node.parentElement; if (!el || !node.textContent.trim() || el.closest('.facts')) continue;
         const cs = getComputedStyle(el); if (cs.visibility === 'hidden' || cs.display === 'none' || el.closest('[aria-hidden="true"] svg')) continue;
         const r = document.createRange(); r.selectNodeContents(node); const b = r.getBoundingClientRect();
         if (b.width && b.height && b.top < innerHeight && b.bottom > 0) n += node.textContent.trim().split(/\s+/).length;
       }
       return n;
     });
-    if (words > 60) stop('60 words or fewer on the first phone screen', `${words} words`);
+    if (words > 60) stop('60 words or fewer from the headline to the pickers', `${words} words`);
+    for (const [id, what] of [['answer-risk', 'the risk line'], ['a-player', 'the player picker'], ['left', 'the time left'], ['risk', 'the risk he accepts']]) {
+      const box = await page.locator(`[data-testid="${id}"]`).first().boundingBox();
+      if (!box || box.y + box.height > 844) stop(`${what} on the first phone screen`, box ? `bottom at ${Math.round(box.y + box.height)}` : 'not there');
+    }
     const strip = page.locator('[data-testid="clock-strip"]');
     if (!(await strip.count())) stop('the clock strip [data-testid="clock-strip"]', 'none');
-    const box = await strip.boundingBox();
-    if (!box || box.y + box.height > 844 || box.height < 40) stop('the clock strip on the first screen, 40 px tall or more', box ? `top ${Math.round(box.y)}, height ${Math.round(box.height)}` : 'not visible');
+
+    // Every risk and every time left: more risk never gives fewer minutes, and never more than what is left.
+    const ans = page.locator('[data-testid="answer"]'), left = page.locator('[data-testid="left"]'), risk = page.locator('[data-testid="risk"]');
+    const risks = await risk.evaluate((s) => [...s.options].map((o) => o.value)), lefts = await left.evaluate((s) => [...s.options].map((o) => +o.value));
+    for (const l of [lefts[0], 600, 270, 60]) {
+      await left.selectOption(String(l)); let last = 0;
+      for (const r of risks) {
+        await risk.selectOption(r); const secs = +(await ans.getAttribute('data-secs'));
+        if (!(secs >= last && secs > 0 && secs <= l && secs % 30 === 0)) stop(`minutes that rise with risk and fit in ${l} seconds`, `${secs} after ${last} at ${r}`);
+        last = secs;
+      }
+    }
+    await left.selectOption('930'); await risk.selectOption('0.2');
+    await broken('after trying every risk');
 
     // 3. Drag the clock end to end and back, twice. Same answer both times.
     const lit = async () => { const s = await page.locator('[data-testid="lit"]').first().innerText(); return /(\d+)\s*%/.test(s) ? +RegExp.$1 : NaN; };
@@ -78,6 +94,6 @@ function stop(expected, saw) { console.log(`FAIL edges: expected ${expected}; sa
     // 5. Nothing to wait for: the page calls no other service, and throws no errors.
     if (away.length) stop('no calls to other hosts', [...new Set(away)].join(', '));
     if (errors.length) stop('no page errors', errors[0].slice(0, 120));
-    console.log(`ok edges: 390 px wide, ${words} words on the first screen, clock dragged end to end twice with the same readings, ${tried} players on 3 teams all answered, no outside calls, no errors`);
+    console.log(`ok edges: 390 px wide, ${words} words from headline to pickers, clock dragged end to end twice with the same readings, ${tried} players on 3 teams all answered, no outside calls, no errors`);
   } finally { await browser.close(); }
 })().catch((e) => { console.log(`FAIL edges: expected the page to run; saw ${String(e.message || e).split('\n')[0]}`); process.exit(1); });

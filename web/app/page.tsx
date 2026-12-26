@@ -1,8 +1,10 @@
 "use client";
 import { Children, useEffect, useMemo, useRef, useState } from "react";
 import model from "../data/model.json";
+import planning from "../data/planning.json";
 import roster from "../data/roster.json";
 import { TAGLINE } from "./tagline";
+import Answer, { LEFT, RISKS } from "./Answer";
 import Cabinet, { type Minute, type Move } from "./Cabinet";
 import type { ChairPose } from "./scene";
 
@@ -52,7 +54,7 @@ const in100 = (v: number) => Math.round(v * 100);
 function groupOf(p: Player) {
   const rate = (p[2] / p[1]) * 40;
   const i = rate <= tf.fit.cuts[0] ? 0 : rate <= tf.fit.cuts[1] ? 1 : 2;
-  return { rate, name: tf.fit.by_group[i].group, fit: tf.fit.by_group[i], points: tf.test.by_group[i].points };
+  return { i, rate, name: tf.fit.by_group[i].group, fit: tf.fit.by_group[i], points: tf.test.by_group[i].points };
 }
 // Minutes to the nearest half, the way a coach would say them.
 const halves = (m: number) => { const r = Math.round(m * 2) / 2; return r % 1 ? `${Math.floor(r)}\u00bd` : `${r}`; };
@@ -95,7 +97,11 @@ export default function Page() {
   const [idx, setIdx] = useState(cardIdx);
   const cardMins = 8;
   const [mins, setMins] = useState(cardMins);
+  const [left, setLeft] = useState(c.secs_left_in_half);
+  const [risk, setRisk] = useState(planning.opens_on);
+  const [touched, setTouched] = useState(false);
   const methods = useRef<HTMLDetailsElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
 
   const teams = seasons[season];
   const [, players, few] = teams.find((t) => t[0] === team) ?? teams[0];
@@ -119,7 +125,8 @@ export default function Page() {
   const last = c.player.split(" ").pop();
   const day = longDay(c.date);
   const live = +season > tf.test_season;
-  const sat = model.sat, bz = model.buzzer, eg = model.early_groups;
+  const pt = planning.test, pz = planning.prize;
+  const bz = model.buzzer, eg = model.early_groups;
   const spots = tf.test.by_group.flatMap((x) => x.points), higher = spots.filter((x) => x.actual > x.fitted);
   const cutText = [`up to ${tf.fit.cuts[0]}`, `${tf.fit.cuts[0]} to ${tf.fit.cuts[1]}`, `above ${tf.fit.cuts[1]}`];
 
@@ -127,6 +134,8 @@ export default function Page() {
   // The board: the bench at one minute of the game, or 100 starters from one player's foul-rate group.
   const lit = share(minute);
   const fouls = in100(at.fitted);
+  const plan = in100(planning.by_group[g.i].chance[tf.minutes.indexOf(mins)]);
+  const now = planning.test.by_group[g.i].points[tf.minutes.indexOf(mins)];
   const everyone = in100(1 - Math.exp((-tf.fit.per_40 * mins) / 40));
   const seed = `${season} ${team} ${player[0]} ${roll}`;
   const mask = useMemo(() => (mode === "bench" ? darkMask(BENCH, 100 - lit) : darkMask(shuffled(seed), fouls)), [mode, lit, fouls, seed]);
@@ -137,47 +146,80 @@ export default function Page() {
   useEffect(() => () => clearTimeout(timer.current), []);
   // The pick lives in the address, so a reload or a shared link opens on the same player.
   useEffect(() => {
-    if (mode === "player") history.replaceState(null, "", `#pick=${[season, team, player[0], mins].map((x) => encodeURIComponent(x)).join("/")}`);
-  }, [mode, season, team, player, mins]);
+    if (touched || mode === "player") history.replaceState(null, "", `#pick=${[season, team, player[0], mins, left, in100(risk)].map((x) => encodeURIComponent(x)).join("/")}`);
+  }, [touched, mode, season, team, player, mins, left, risk]);
   useEffect(() => {
-    const [s, t, name, m] = (location.hash.match(/^#pick=(.+)$/)?.[1] ?? "").split("/").map((x) => { try { return decodeURIComponent(x); } catch { return ""; } });
+    const [s, t, name, m, l, k] = (location.hash.match(/^#pick=(.+)$/)?.[1] ?? "").split("/").map((x) => { try { return decodeURIComponent(x); } catch { return ""; } });
     const i = seasons[s]?.find((x) => x[0] === t)?.[1].findIndex((p) => p[0] === name) ?? -1;
     if (i < 0 || !tf.minutes.includes(+m)) return;
     setSeason(s); setTeam(t); setIdx(i); setMins(+m);
-    toPlayer();
+    if (LEFT.includes(+l)) setLeft(+l);
+    if (RISKS.includes(+k / 100)) setRisk(+k / 100);
+    toPlayer(false);
   }, []);
-  const toPlayer = () => {
+  const toPlayer = (go = true) => {
     move.current = "player";
     setMode("player");
     setMinute(19); // his second foul is a first half foul, so the clock strip goes back before halftime
     // The cabinet makes room for the scorer's table, so the board and the picker share one screen.
-    requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
+    if (go) requestAnimationFrame(() => window.scrollTo({ top: stage.current?.offsetTop ?? 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
   };
   const onHorn = () => {
     clearTimeout(timer.current);
     if (mode === "player") { move.current = "player"; setRoll((r) => r + 1); }
     else if (minute >= 20) toPlayer();
-    else { move.current = "horn"; setMinute(20); timer.current = window.setTimeout(toPlayer, 4500); }
+    else { move.current = "horn"; setMinute(20); timer.current = window.setTimeout(() => toPlayer(), 4500); }
   };
   const onMinute = (m: number) => { clearTimeout(timer.current); move.current = "scrub"; setMode("bench"); setMinute(m); };
   const pick = (f: () => void) => { clearTimeout(timer.current); f(); toPlayer(); };
+  // The answer's own pickers change the numbers above the board and leave the board where it is.
+  const ask = (f: () => void) => { clearTimeout(timer.current); f(); setTouched(true); };
   const openMethods = () => { if (methods.current) methods.current.open = true; };
 
   return (
     <main>
+      <Answer name={player[0]} group={g.i} left={left} risk={risk} call={call} pickers={<>
+        <label><span className="cap">Season</span>
+          <select data-testid="a-season" value={season} onChange={(e) => ask(() => pickSeason(e.target.value))}>
+            {seasonList.map((s) => <option key={s} value={s}>{yr(s)}{+s > tf.test_season ? ", so far" : ""}</option>)}
+          </select>
+        </label>
+        <label><span className="cap">Team</span>
+          <select data-testid="a-team" value={team} onChange={(e) => ask(() => { setTeam(e.target.value); setIdx(0); setNote(""); })}>
+            {teams.map((t) => <option key={t[0]} value={t[0]}>{t[0]}</option>)}
+          </select>
+        </label>
+        <label><span className="cap">Player</span>
+          <select data-testid="a-player" value={Math.min(idx, players.length - 1)} onChange={(e) => ask(() => { setIdx(+e.target.value); setNote(""); })}>
+            {players.map((p, i) => <option key={i} value={i}>{p[0]}</option>)}
+          </select>
+        </label>
+        <label><span className="cap">Left in the half</span>
+          <select data-testid="left" value={left} onChange={(e) => ask(() => setLeft(+e.target.value))}>
+            {LEFT.map((x) => <option key={x} value={x}>{clock(x)}</option>)}
+          </select>
+        </label>
+        <label><span className="cap">Risk you accept</span>
+          <select data-testid="risk" value={risk} onChange={(e) => ask(() => setRisk(+e.target.value))}>
+            {RISKS.map((x) => <option key={x} value={x}>{in100(x)} in 100</option>)}
+          </select>
+        </label>
+      </>} />
+      <div ref={stage}>
       <Cabinet
         data={minutes} minute={minute} mode={mode} mask={mask} move={move} chair={chair} lit={lit} dark={mode === "bench" ? 100 - lit : fouls}
         before={share(19)} after={share(20)} name={player[0]} mins={mins} clock={boardClock}
         sound={sound} onSound={() => setSound((s) => !s)} onHorn={onHorn} onMinute={onMinute} onMethods={openMethods}
         sub={mode === "player"
           ? (isCard ? <>Example: {c.team} vs {c.opponent}, {clock(c.secs_left_in_half)} left in the half. Pick your own player below.</> : note ? <>{note}</> : null)
-          : <><b>{`Sit or play? By halftime, ${call[0].toLowerCase()}${call.slice(1)}.`}</b>{`Men’s college basketball. ${num(of.clean)} two-foul starters, ${of.seasons.map(yr).join(" and ")}.`}</>}
+          : <><b>What coaches do now</b>{`Men’s college basketball. ${num(of.clean)} two-foul starters, ${of.seasons.map(yr).join(" and ")}.`}</>}
         line={mode === "player"
-          ? <>Each lamp is a starter with a foul rate like his. For all starters it is <b>{everyone}</b> in 100.</>
+          ? <>Plan with <b>{plan}</b>. Each lamp is a starter with a foul rate like his. For all starters it is <b>{everyone}</b> in 100.</>
           : minute < 20
             ? <>Starters with fewer fouls: <b>{100 - fewer(minute)}</b> in 100 are off.</>
             : <>Starters with fewer fouls: <b>{100 - fewer(minute)}</b> in 100 are off. The fouls did not go away.</>}
       />
+      </div>
 
       <section className="desk" id="points">
         <div className="top">
@@ -220,18 +262,19 @@ export default function Page() {
           <div className="chance" aria-live="polite">
             <h2>If he plays {mins} more minutes before halftime: his chance of a third foul</h2>
             <p className="big" data-testid="third-chance"><N>{fouls}</N> in 100</p>
-            <p className="lead" data-testid="one-in-five">Starters like him reach <B>1 in 5</B> after about <B>{halves(g.fit.minutes_to_1_in_5)}</B> more minutes.</p>
+            <p className="lead" data-testid="plan">Plan with <B>{plan} in 100</B>. The {fouls} is the first fit, and it ran low on the next two seasons.</p>
+            <p className="lead" data-testid="one-in-five">Starters like him reach <B>1 in 5</B> after about <B>{halves(g.fit.minutes_to_1_in_5)}</B> more minutes. On the plan it is <B>{clock(Math.floor(planning.by_group[g.i].minutes_to_1_in_5 * 2) * 30)}</B>.</p>
             <p data-testid="foul-group">
               <b>{cap(g.name)} foul-rate group.</b> {player[0]}: <B>{g.rate.toFixed(1)}</B> fouls per 40 minutes over <B>{num(player[1])}</B> minutes in {yr(season)}{live && <>, through {longDay(through[season])}</>}.
             </p>
             <p className="small">
-              {live && <>It is early: of the players with {tf.min_minutes} minutes by December 23 last season, <B>{in100(eg.changed)}</B> in 100 ended it in another group. The rates are not from {yr(season)}. They are fitted on {tf.fit_seasons.map(yr).join(", ")} and checked on {yr(tf.test_season)}. </>}In {yr(tf.test_season)}, a season the fit did not use, the real figure for this group at {mins} minutes was <B>{in100(at.actual)}</B> in 100 (<span className="nb">{in100(at.actual_lo)} to {in100(at.actual_hi)}</span>), with <B>{num(at.still_on)}</B> starters still on the floor by then. Only minutes on the floor count. The number does not move with the score.
+              {live && <>It is early: of the players with {tf.min_minutes} minutes by December 23 last season, <B>{in100(eg.changed)}</B> in 100 ended it in another group. The rates are not from {yr(season)}. They are fitted on {tf.fit_seasons.map(yr).join(", ")} and checked on {yr(tf.test_season)}. </>}In {yr(tf.test_season)}, a season the fit did not use, the real figure for this group at {mins} minutes was <B>{in100(at.actual)}</B> in 100 (<span className="nb">{in100(at.actual_lo)} to {in100(at.actual_hi)}</span>), with <B>{num(at.still_on)}</B> starters still on the floor by then. In {yr(pt.season)}, through {longDay(pt.through)}, it was <B>{in100(now.actual)}</B> (<span className="nb">{in100(now.actual_lo)} to {in100(now.actual_hi)}</span>). Only minutes on the floor count. The number does not move with the score.
               {!isCard && <>{" "}<button className="reset" onClick={() => pick(() => { setSeason(cardSeason); setTeam(c.team); setIdx(cardIdx); setMins(cardMins); setNote(""); })}>Back to {last}</button></>}
             </p>
             {few.length > 0 && <p className="small"><b>Not enough minutes</b> for a number (under {tf.min_minutes}), {team}, {yr(season)}: {few.join(", ")}.</p>}
           </div>
 
-          <div className="worth">
+          <div className="worth" id="worth">
             <h2>What playing him on is worth</h2>
             <p className="lead" data-testid="points-line">
               Playing a two-foul starter on {all.proven ? <><Effect v={all.effect} lo={all.lo} hi={all.hi} verbs={["cost his team", "gained his team"]} /> by halftime</> : <Unproven v={all.effect} lo={all.lo} hi={all.hi} />}, across <B>{num(all.n)}</B>&nbsp;second fouls, {yr(train[0])} to {yr(train[train.length - 1])}.
@@ -252,8 +295,39 @@ export default function Page() {
       <div className="below wrap">
         <p className="lead">{TAGLINE}</p>
         <p data-testid="sat-count">
-          A count from the fitted rates, not a result: in {yr(sat.season)}, <B>{num(sat.sat)}</B> starters with a minute or more left never came back before halftime. Even playing every second left, <B>{num(sat.under_20)}</B> of them had under a <B>20 in 100</B> chance of a third foul, and <B>{num(sat.under_10)}</B> had under <B>10</B>. It does not say what playing them would have done to the score. No coach has used this page yet.
+          The <B>{num(pz.sat)}</B> starters who never came back before halftime in {yr(pz.season)} had a minute or more left. At {in100(risk)} in 100, each could have played <B>{pz.by_risk[RISKS.indexOf(risk)].minutes_each.toFixed(1)}</B> more minutes on average. That is a count from the planning rates. It does not say what playing them would have done to the score. No coach has used this page yet.
         </p>
+        <details id="plan">
+          <summary>The planning number, and how it was checked</summary>
+          <div>
+            <p>The first fit read low in {yr(tf.test_season)}. One likely reason: its substitution records start on February 11, and two-foul starters foul faster early in the season. So the plan raises every rate by <B>{Math.round(planning.raise * 100 - 100)}%</B>, learned on {yr(planning.learn_season)} through {longDay(planning.learn_through)}. I wrote down the pass mark, then scored it once on <B>{num(pt.n)}</B> starters from {yr(pt.season)}, through {longDay(pt.through)}.</p>
+            <table data-testid="risk-table">
+              <thead><tr><th className="cap">Risk picked</th><th className="cap">Really had a third, {yr(pt.season)}</th>{pt.risk_check[0].by_group.map((_, i) => <th key={i} className="cap">{cap(tf.fit.by_group[i].group)}</th>)}</tr></thead>
+              <tbody>
+                {pt.risk_check.map((x) => (
+                  <tr key={x.risk}><td>{in100(x.risk)} in 100</td><td><N>{in100(x.real)}</N></td>{x.by_group.map((y, i) => <td key={i}><b>{in100(y.real)}</b><span className="rng">at {y.minutes.toFixed(1)} min</span></td>)}</tr>
+                ))}
+              </tbody>
+            </table>
+            <p>Over the {pt.points} points in the minutes table below, the real chance was <B>{(pt.gap_planned * 100).toFixed(1)}</B> in 100 above the plan on average. It was <B>{(pt.gap_fitted * 100).toFixed(1)}</B> above the first fit. Both of my other marks held too.</p>
+            <p>Where it is weak: starters who rarely foul ran above the plan this season, <B>{in100(pt.risk_check[2].by_group[0].real)}</B> in 100 where it said {in100(pt.risk_check[2].risk)}. And the check covers November and December only. The later months of last season ran lower.</p>
+          </div>
+        </details>
+        <details id="sitting">
+          <summary>What sitting gave up in {yr(planning.sitting.season)}</summary>
+          <div>
+            <table data-testid="sit-table">
+              <thead><tr><th className="cap">Left at the second foul</th><th className="cap">Minutes given up</th><th className="cap">Fouled out, sat</th><th className="cap">Fouled out, came back</th></tr></thead>
+              <tbody>
+                {planning.sitting.bands.map((x) => (
+                  <tr key={x.label}><td>{cap(x.label)}</td><td><N>{x.minutes_less.toFixed(1)}</N><span className="rng">{x.minutes_less_lo.toFixed(1)} to {x.minutes_less_hi.toFixed(1)}</span></td><td><b>{in100(x.fouled_out_sat)} in 100</b><span className="rng">{num(x.sat)} starters</span></td><td><b>{in100(x.fouled_out_came_back)} in 100</b><span className="rng">{num(x.came_back)} starters</span></td></tr>
+                ))}
+              </tbody>
+            </table>
+            <p>Each starter&apos;s minutes in the game are set against his average in his other games. Those who sat to halftime ended further below it than those who came back in. The gap is the minutes given up. The two groups fouled out about equally often.</p>
+            <p className="small">Coaches chose who sat, so this is what happened, not proof of what sitting causes.</p>
+          </div>
+        </details>
         <details id="game">
           <summary>One real case: {c.team} vs {c.opponent}, {day}</summary>
           <div>
@@ -281,7 +355,7 @@ export default function Page() {
         <details>
           <summary>Third foul before halftime, by foul-rate group and minutes played</summary>
           <div>
-            <p>How to read it: a starter in the middle group who plays {tf.minutes[3]} more minutes with two fouls gets a third {in100(tf.test.by_group[1].points[3].fitted)} times in 100. Groups are cut by fouls per 40 minutes. The large figure is fitted on {tf.fit_seasons.map(yr).join(", ")}. Under it is what happened in {yr(tf.test_season)}.</p>
+            <p>How to read it: a starter in the middle group who plays {tf.minutes[3]} more minutes with two fouls gets a third {in100(tf.test.by_group[1].points[3].fitted)} times in 100. Groups are cut by fouls per 40 minutes. The large figure is fitted on {tf.fit_seasons.map(yr).join(", ")}. Under it is the plan, raised by {Math.round(planning.raise * 100 - 100)}%, then what happened in the next two seasons.</p>
             <table data-testid="minutes-table">
               <thead>
                 <tr><th className="cap">He plays</th>{tf.fit.by_group.map((f, i) => <th key={f.group} className="cap">{cap(f.group)}<span className="rng">{cutText[i]} fouls</span></th>)}</tr>
@@ -290,14 +364,14 @@ export default function Page() {
                 {tf.minutes.map((m, i) => (
                   <tr key={m}>
                     <td>{m} more min</td>
-                    {tf.test.by_group.map((x) => { const p = x.points[i]; return (
-                      <td key={x.group}><N>{pc(p.fitted)}</N><span className="rng">real {pc(p.actual)}, {num(p.still_on)} still on</span></td>
+                    {tf.test.by_group.map((x, k) => { const p = x.points[i]; return (
+                      <td key={x.group}><N>{pc(p.fitted)}</N><span className="rng"><b>plan {pc(planning.by_group[k].chance[i])}</b></span><span className="rng">2025-26: {pc(p.actual)}</span><span className="rng">2026-27: {pc(pt.by_group[k].points[i].actual)}</span></td>
                     ); })}
                   </tr>
                 ))}
                 <tr className="sum">
                   <td>1 in 5 after</td>
-                  {tf.fit.by_group.map((f) => <td key={f.group}><b>{halves(f.minutes_to_1_in_5)} min</b></td>)}
+                  {tf.fit.by_group.map((f, k) => <td key={f.group}><b>{halves(f.minutes_to_1_in_5)} min</b><span className="rng">plan {planning.by_group[k].minutes_to_1_in_5.toFixed(1)} min</span></td>)}
                 </tr>
               </tbody>
             </table>
@@ -305,7 +379,7 @@ export default function Page() {
               The fit is one rate per group: third fouls per minute on the floor with two fouls, from <B>{num(tf.fit.n)}</B> starters, <B>{num(tf.fit.thirds)}</B> third fouls and <B>{num(tf.games_with_subs)}</B> games in {tf.fit_seasons.map(yr).join(", ")} with substitution records. Bench time does not count. The chance after so many minutes follows from the rate. Starters who stayed on and starters who sat and came back foul at about the same rate: <B>{tf.by_stay.stayed_on.toFixed(1)}</B> and <B>{tf.by_stay.came_back.toFixed(1)}</B> per 40 minutes.
             </p>
             <p className="small">
-              Tested on <B>{num(tf.test.n)}</B> starters in {yr(tf.test_season)}, where the real figure is a Kaplan-Meier curve: each starter counts until his third foul, or until he came out for good or the half ended. On average the group&apos;s figure misses the real one by <B>{(tf.test.gap_group * 100).toFixed(1)}</B> in 100. One rate for everyone misses by <B>{(tf.test.gap_one_rate * 100).toFixed(1)}</B>. The real figure was the higher one at <B>{higher.length}</B> of the <B>{spots.length}</B> points in the table.
+              Tested on <B>{num(tf.test.n)}</B> starters in {yr(tf.test_season)}, where the real figure is a Kaplan-Meier curve: each starter counts until his third foul, or until he came out for good or the half ended. On average the group&apos;s figure misses the real one by <B>{(tf.test.gap_group * 100).toFixed(1)}</B> in 100. One rate for everyone misses by <B>{(tf.test.gap_one_rate * 100).toFixed(1)}</B>. The real figure was the higher one at <B>{higher.length}</B> of the <B>{spots.length}</B> points in the table. By 10 minutes only {tf.test.by_group.map((x) => num(x.points[4].still_on)).join(", ")} starters were still on the floor that season, so the last row rests on few.
             </p>
             <p className="small">
               Once minutes are counted, how late the second foul came changes little: {tf.by_clock.map((x, i) => <span key={x.label}>{i ? ", " : ""}<B>{x.per_40.toFixed(1)}</B> third fouls per 40 minutes on the floor with {x.label.replace(" in the half", "")}</span>)}. These are starters whose coach left them on or sent them back, so few played long: <B>{tf.by_clock[0].minutes_played.toFixed(1)}</B> minutes on average when <B>{tf.by_clock[0].minutes_left.toFixed(1)}</B> were left.

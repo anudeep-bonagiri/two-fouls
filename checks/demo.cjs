@@ -15,6 +15,13 @@ function stop(expected, saw) { console.log(`FAIL demo: expected ${expected}; saw
     const text = async (id) => { const el = page.locator(`[data-testid="${id}"]`).first(); return (await el.count()) ? (await el.innerText()).replace(/\s+/g, ' ').trim() : null; };
     const pct = (s) => (s && /(\d+)\s*%/.test(s) ? +RegExp.$1 : null);
 
+    // 0. The page opens on an answer: minutes for Mgbako at a 20 in 100 risk, from the committed planning rates.
+    const plan = JSON.parse(require('fs').readFileSync(require('path').join(__dirname, '../web/data/planning.json'), 'utf8'));
+    const want0 = Math.floor((-Math.log(1 - plan.opens_on) / plan.by_group[1].per_40) * 40 * 2) * 30;
+    const h0 = (await page.locator('h1').innerText()).replace(/\s+/g, ' '), say = `${Math.floor(want0 / 60)}:${String(want0 % 60).padStart(2, '0')}`;
+    if (!/Mgbako/i.test(h0) || !h0.replace(/\s/g, '').includes(say)) stop(`a first headline that gives Mgbako ${say}`, `"${h0}"`);
+    if (plan.test.marks.passed !== true) stop('planning rates that passed the marks in docs/PLANNING_TEST.md', JSON.stringify(plan.test.marks));
+
     // 1. The board opens just before halftime. One step right and the lamps snap on.
     const before = pct(await text('lit'));
     if (before === null) stop('a board readout [data-testid="lit"] with the share on the floor', 'none');
@@ -27,8 +34,8 @@ function stop(expected, saw) { console.log(`FAIL demo: expected ${expected}; saw
     const lampsLit = await page.locator('[data-testid="lamp"][data-on="true"]').count();
     if (lampsLit !== after) stop(`${after} lit lamps on the board to match the readout`, lampsLit);
 
-    // 2. The headline is the snap, with both numbers. No points on the board.
-    const h1 = (await page.locator('h1').first().innerText()).replace(/\s+/g, ' ');
+    // 2. The board's headline is the snap, with both numbers. No points on the board.
+    const h1 = (await page.locator('[data-testid="board"] h2').first().innerText()).replace(/\s+/g, ' ');
     if (!h1.includes(`${before}%`) || !h1.includes(`${after}%`)) stop(`a headline with ${before}% and ${after}%`, `"${h1}"`);
     const board = await text('board');
     if (board === null || /point/i.test(board)) stop('a board [data-testid="board"] with clock and share only, no points', board === null ? 'no board' : 'the word "point" on the board');
