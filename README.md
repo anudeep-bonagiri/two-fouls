@@ -1,6 +1,6 @@
 # Two Fouls
 
-Coaches bench two-foul starters by the half, not by the player. Here is what the data can and cannot say about it.
+Most starters with two fouls sit just before halftime. Almost all are back just after it. Here is what the data can and cannot say about that.
 
 Live page: https://anudeepb.tech/hackathon/aqx
 

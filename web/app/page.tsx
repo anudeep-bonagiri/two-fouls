@@ -110,7 +110,7 @@ export default function Page() {
   const cutText = [`up to ${tf.cuts[0]}`, `${tf.cuts[0]} to ${tf.cuts[1]}`, `above ${tf.cuts[1]}`];
 
 
-  // The board: the bench at one minute of the game, or one player's hundred first halves.
+  // The board: the bench at one minute of the game, or 100 starters from one player's foul-rate group.
   const lit = share(minute);
   const fouls = in100(k.fit.rate);
   const seed = `${season} ${team} ${player[0]} ${band} ${roll}`;
@@ -146,7 +146,7 @@ export default function Page() {
         sound={sound} onSound={() => setSound((s) => !s)} onHorn={onHorn} onMinute={onMinute} onMethods={openMethods}
         sub={<><b>{`Sit or play? ${call}.`}</b>{`Men’s college basketball. ${num(of.clean)} starters, ${of.seasons.map(yr).join(" and ")}.`}</>}
         line={mode === "player"
-          ? <>Each lamp is one first half of his. The dark ones fell with a third foul before halftime.</>
+          ? <>Each lamp is a starter with a foul rate like his. Dark is a third foul before halftime.</>
           : minute < 20
             ? <>After the horn, only <b>{100 - share(20)}</b> in 100 sit.</>
             : <>Same fouls as before the horn. <span className="nb">Second-half</span> lamps count every starter who had two fouls by halftime.</>}
@@ -316,7 +316,7 @@ export default function Page() {
             <p>Check on the method: the same model pointed at the margin before the foul, which playing on cannot cause, gives <B>{pts(model.model.placebo.effect)}</B> (<Rng lo={model.model.placebo.lo} hi={model.model.placebo.hi} />).</p>
             <p>Does the effect change with the clock? Under 5 minutes minus over 10 minutes is <B>{pts(shrink.change)}</B> points (<Rng lo={shrink.lo} hi={shrink.hi} />). That range includes zero.</p>
             <p>The bench board: share of two-foul starters on the floor in each minute after their second foul. Each lamp is 1% of those starters. Lit is on the floor. <B>{num(of.clean)}</B> starters in the {of.seasons.join(" and ")} seasons, from games with substitution records. <B>{of.dropped_unclean}</B> more were dropped because their substitution records did not add up. Over the whole stretch they were on the floor for <B>{pc(of.share_of_rest_of_first_half_played)}</B> of the time left before halftime and <B>{pc(of.share_of_second_half_played)}</B> of the second half. Second-half lamps count every starter who had two fouls by halftime. Some have more by then.</p>
-            <p>The player board: his hundred lamps show the fitted rate as a count. Which lamps fall is drawn at random. How many fall is not.</p>
+            <p>The player board: the hundred lamps show the fitted rate for his foul-rate group and clock band as a count. They are not his own games. Which lamps fall is drawn at random. How many fall is not.</p>
             <p>The player number: his group comes from his fouls per 40 minutes over the whole season picked. The fitted groups used each player&apos;s other games only. The chance is for starters who played on. It is not the chance for a starter who sits.</p>
             <p>Limits: for seasons before <B>2025</B> a starter counts as played if he is named in any play between his second foul and halftime. That rule agrees with substitution records <B>{pc(of.proxy_agreement)}</B> of the time. Coach habit may still be tied to things the model does not see, such as bench depth. The tool does not measure how much a team loses with the backup on the floor. That needs all five players on the floor for each team. Men&apos;s games only. First half only.</p>
             <p>Data: {model.source}. Seasons {model.seasons.join(", ")}.</p>

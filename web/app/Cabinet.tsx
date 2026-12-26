@@ -87,7 +87,9 @@ export default function Cabinet(p: Props) {
           <h1>
             {/* The bench figure is the file's number from the first frame. Only a player's own count ticks as his lamps fall. */}
             {bench
-              ? <>Two fouls: <span className="n">{half === 1 ? p.dark : p.lit}</span> in <span className="n">100</span> {half === 1 ? "are sitting." : "play."}</>
+              ? p.minute === 20
+                ? <>Two fouls: <span className="n">{100 - p.before}</span> in <span className="n">100</span> sat. Now <span className="n">{p.after}</span> play.</>
+                : <>Two fouls: <span className="n">{half === 1 ? p.dark : p.lit}</span> in <span className="n">100</span> {half === 1 ? "are sitting." : "play."}</>
               : <><span className="who">{p.name}</span> plays on: <Count store={store} first={dark0} /> in <span className="n">100</span> get a third foul.</>}
             <span className="sr">{` ${p.before}%, then ${p.after}%.`}</span>
           </h1>
@@ -104,7 +106,7 @@ export default function Cabinet(p: Props) {
         <span><i />{bench ? "Sitting" : "Third foul"}</span>
       </p>
 
-      <div ref={field} className="field" role="img" aria-label={bench ? `${p.lit} of 100 lamps lit. ${big} left in the ${nth} half.` : `100 first halves of ${p.name} playing on. ${p.dark} dark lamps fell with a third foul.`}>
+      <div ref={field} className="field" role="img" aria-label={bench ? `${p.lit} of 100 lamps lit. ${big} left in the ${nth} half.` : `100 starters with a foul rate like ${p.name}, playing on. ${p.dark} dark lamps are a third foul before halftime.`}>
         {Array.from({ length: 100 }, (_, i) => <i key={i} data-testid="lamp" data-on="true" suppressHydrationWarning />)}
       </div>
 
@@ -112,7 +114,7 @@ export default function Cabinet(p: Props) {
       <p className="sr" aria-live="polite"><span data-testid="lit">{`${p.lit}%`}</span> lit</p>
 
       <div className="lip">
-        <button ref={key} className="horn" onClick={press} aria-label={bench && half === 1 ? "Horn. Ends the first half." : bench ? "Horn. Loads one player." : "Horn. Runs his hundred first halves again."}>{bench && half === 1 ? <span className="two">Halftime<br />horn</span> : <span>Horn</span>}</button>
+        <button ref={key} className="horn" onClick={press} aria-label={bench && half === 1 ? "Horn. Ends the first half." : bench ? "Horn. Loads one player." : "Horn. Drops the lamps again."}>{bench && half === 1 ? <span className="two">Halftime<br />horn</span> : <span>Horn</span>}</button>
         {/* One fallen lamp in the tray per dark socket, so the tray says its own count. */}
         {bench && <span className="tag">{`Bench: ${p.dark}`}</span>}
         <span className="seat">Chair six</span>
