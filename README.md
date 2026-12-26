@@ -1,16 +1,40 @@
 # Two Fouls
 
-For college basketball coaches with no analytics staff: sit or play your starter with two fouls, in points.
+Coaches bench two-foul starters by the half, not by the player. Here is what the data can and cannot say about it.
 
-## What runs today
+Live page: https://anudeepb.tech/hackathon/aqx
+
+![The board one minute before halftime: 23 of 100 lamps lit, 77 dark and in the bench tray](docs/media/page.png)
+
+It is for men's college basketball coaches. Pick a team, a player and the clock, and it gives the chance he picks up a third foul before halftime if he plays on.
+
+## Quick start
+
+No key and no data download. The numbers the page shows are already in `web/data`. You need [uv](https://docs.astral.sh/uv/) and Node 20 or newer.
+
+```sh
+uv venv .venv
+uv pip install --python .venv/bin/python pandas pyarrow numpy pytest
+.venv/bin/python -I -m pytest -q tests
+cd web
+npm ci
+npx next build
+```
+
+The page is then in `web/out`. To look at it: `npx next dev` in `web`, then http://localhost:3000.
+
+## Where the work is
+
+- [`twofouls/core.py`](twofouls/core.py): finds each starter's second foul in the play-by-play (`second_foul_events`), rebuilds who was on the floor from substitution rows (`add_on_floor`), compares coaches by how often they played two-foul starters in their other games (`iv_effect`), and fits the third foul chance by foul-rate group and clock (`third_foul_clock_fit`).
+- [`twofouls/build.py`](twofouls/build.py): runs all of it on 11 seasons with pandas and numpy and writes `web/data/model.json`.
+- [`checks/`](checks): the checks that recount the numbers and click through the page.
+- [`web/app/page.tsx`](web/app/page.tsx): the page, a static Next.js site. The falling lamps are matter-js bodies in [`web/app/scene.ts`](web/app/scene.ts). It has no server, no key and no login.
+
+## Rebuild every number from the raw data
 
 - `sh scripts/fetch.sh` downloads men's college basketball play-by-play and box scores (ESPN data, sportsdataverse release files) for 11 seasons, 2015 to 2026 without 2021. About 800 MB.
 - `.venv/bin/python -I spike/spike.py data/raw` checks that fouls name the player, that a starter's second foul can be timed, and that substitution records exist.
 - `.venv/bin/python -I twofouls/build.py data/raw web/data/model.json` builds every number the site shows.
-- `.venv/bin/python -I -m pytest -q tests` runs the tests for the core logic.
-- `cd web && npm install && npx next build` builds the one page as a static site in `web/out`.
-
-Setup: `uv venv .venv && uv pip install --python .venv/bin/python pandas pyarrow numpy pytest`
 
 ## What the page shows
 
@@ -26,8 +50,8 @@ What the player number is and is not:
 
 - It is the rate for his group and clock band, not a rate of his own. There are three groups and three clock bands.
 - It does not move with the score.
-- It is for starters who played on. It is not the chance for a starter who sits.
-- It counts third fouls that came in under 60 seconds on the floor. An earlier count left them out and read low: 11 in 100 for the Mgbako moment. It is 18 in 100 now.
+- It is for starters who were on the floor at all between the second foul and halftime. It is not the chance for a starter who sits.
+- Short stays count whether or not they ended in a foul. About 3 in 10 of these starters came out in under 60 seconds, so a starter left in for the rest of the half has longer to foul than this number allows for.
 - His group comes from his fouls per 40 minutes over the whole season picked. The fit used each player's other games only.
 
 ## What the build reports
@@ -36,13 +60,20 @@ The build prints these and writes them to `web/data/model.json` (`third_foul`, `
 
 Third foul before halftime by foul-rate group and clock (`third_foul_clock`). This is the number on the page:
 
-- Starters who played on: 60 seconds or more on the floor before halftime, or a third foul sooner than that.
-- Fitted on 2025: 1,458 starters, 76 of them with a third foul in under 60 seconds on the floor. A logistic fit with one term for the group and one for the clock band, so the nine figures are not nine separate counts.
-- Tested on 2026, 6,358 starters the fit did not use, 288 of them quick. Fitted and actual with more than 10 minutes left: low 14.6% and 18.3%, middle 17.7% and 18.7%, high 26.6% and 28.1%. With 5 to 10 left: 11.9% and 14.6%, 14.6% and 14.7%, 22.3% and 25.1%. Under 5: 10.1% and 8.4%, 12.4% and 12.4%, 19.2% and 19.2%.
-- One rate for everyone (17.0%) misses a cell's real 2026 rate by 5.1 in 100. His group's rate alone misses by 3.3. Group and clock together miss by 1.6. Brier score 0.1525, 0.1500 and 0.1490.
-- What it does not show: 2026 ran higher than the fit in 7 of the 9 cells. The low group with more than 10 minutes left is missed by 3.7 in 100.
+- Every starter with clean substitution records who was on the floor at all between his second foul and halftime. The rule looks at floor time only, never at whether he fouled.
+- Fitted on 2025: 2,002 starters, 620 of them on for under 60 seconds. A logistic fit with one term for the group and one for the clock band, so the nine figures are not nine separate counts.
+- Tested on 2026: 8,550 starters the fit did not use, 2,480 of them on for under 60 seconds.
 
-The same test without the quick third fouls (`third_foul`), for starters who stayed on the floor 60 seconds or more after the second foul. These rates run low and are not the ones on the page:
+| Foul-rate group | More than 10 minutes left | 5 to 10 | Under 5 |
+|---|---|---|---|
+| Low, fitted / 2026 | 13.8% / 17.4% | 9.8% / 11.8% | 5.4% / 4.5% |
+| Middle, fitted / 2026 | 16.6% / 17.4% | 11.9% / 12.1% | 6.6% / 6.6% |
+| High, fitted / 2026 | 23.3% / 25.3% | 17.2% / 19.8% | 9.7% / 9.9% |
+
+- One rate for everyone (12.4%) misses a cell's real 2026 rate by 5.6 in 100. His group's rate alone misses by 5.1. Group and clock together miss by 1.3. Brier score 0.1197, 0.1183 and 0.1154.
+- What it does not show: 2026 ran higher than the fit in 7 of the 9 cells. The low group with more than 10 minutes left is missed by 3.6 in 100.
+
+The same test by group alone (`third_foul`), for starters who were on the floor 60 seconds or more after the second foul. These are not the rates on the page:
 
 - Players are split into three groups by fouls per 40 minutes in their other games that season: low (up to 2.9), middle (up to 3.7), high (above 3.7). A player needs 100 minutes in other games.
 - The groups and their rates are fitted on 2025 only. That is 1,382 starters from the 1,440 games in 2025 that have substitution rows. No earlier season has any. This is a small base.
@@ -62,7 +93,6 @@ The 2026 points effect of playing on, on the same 14,030 second fouls, with two 
 - The team's loss with the backup on the floor. It needs five-man lineups. The page says so under Methods and limits.
 - A foul rate for one player with two fouls. The page gives his group's rate.
 - A points number that moves with the clock or the score. The data cannot tell whether the effect changes as the half runs out.
-- The site is not deployed.
 
 ## Limits
 
