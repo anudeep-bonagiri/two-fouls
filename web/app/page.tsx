@@ -35,7 +35,7 @@ type Player = [name: string, minutes: number, fouls: number];
 type Team = [team: string, players: Player[]];
 const seasons = roster.seasons as unknown as Record<string, Team[]>;
 const tf = model.third_foul;
-// The player number: group and clock band, with third fouls in under 60 seconds on the floor counted.
+// The player number: group and clock band, over every starter who was on the floor at all after the second foul.
 const tc = model.third_foul_clock;
 const bandOf = (secs: number) => (tc.bands.find((b) => secs >= b.min_secs && secs <= b.max_secs) ?? tc.bands[0]).band;
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -244,7 +244,7 @@ export default function Page() {
         <details>
           <summary>Third foul before halftime, by foul-rate group and clock</summary>
           <div>
-            <p>Starters who played on after a second foul: {tf.played_on_secs} seconds or more on the floor before halftime, or a third foul sooner than that. Groups are cut by fouls per 40 minutes. The clock is the time left in the half at the second foul. Fitted on {tc.fit_seasons.join(", ")}. Under each figure is what happened in {tc.test_season}.</p>
+            <p>Starters who were on the floor at all between the second foul and halftime. Groups are cut by fouls per 40 minutes. The clock is the time left in the half at the second foul. Fitted on {tc.fit_seasons.join(", ")}. Under each figure is what happened in {tc.test_season}.</p>
             <table data-testid="clock-table">
               <thead>
                 <tr><th className="cap">Group</th>{tc.bands.map((b) => <th key={b.band} className="cap">{cap(b.label)}</th>)}</tr>
@@ -264,7 +264,7 @@ export default function Page() {
               Tested on <B>{num(tc.test.n)}</B> starters in {tc.test_season}. One rate for everyone (<B>{pc(tc.baseline_rate)}</B>) misses a cell&apos;s real rate by <B>{(tc.test.gap_one_rate * 100).toFixed(1)}</B> in 100. His group&apos;s rate alone misses by <B>{(tc.test.gap_group * 100).toFixed(1)}</B>. Group and clock together miss by <B>{(tc.test.gap_group_and_clock * 100).toFixed(1)}</B>. The fit is small: <B>{num(tc.fit.n)}</B> starters from the <B>{num(tf.fit.games_with_subs)}</B> games in {tc.fit_seasons.join(", ")} with substitution records. It uses one term for the group and one for the clock, so the nine figures are not nine separate counts. {tc.test_season} ran higher than the fit in most cells.
             </p>
             <p className="small">
-              <B>{num(tc.fit.quick_third_fouls)}</B> of the fitted starters and <B>{num(tc.test.quick_third_fouls)}</B> of the {tc.test_season} starters picked up the third foul in under {tf.played_on_secs} seconds on the floor. Leaving them out, as an earlier count on this page did, gives group rates of {tf.fit.by_group.map((f) => pc(f.rate)).join(", ")} in place of {tc.fit.by_group.map((f) => pc(f.rate)).join(", ")} over all clock times.
+              <B>{num(tc.fit.short_stays)}</B> of the fitted starters and <B>{num(tc.test.short_stays)}</B> of the {tc.test_season} starters were on for under {tf.played_on_secs} seconds before they came out. They count whether or not they fouled. A starter left in for the rest of the half has longer to foul than this figure allows for.
             </p>
           </div>
         </details>

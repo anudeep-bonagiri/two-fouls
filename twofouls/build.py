@@ -89,19 +89,19 @@ def third_foul_block(ev, holdout):
 
 def third_foul_clock_block(ev, holdout, cuts):
     """The number the page shows beside a player: chance of a third foul before
-    halftime by foul-rate group and clock band of the second foul. Counts
-    starters whose third foul came in under 60 seconds on the floor, which the
-    third_foul block leaves out. Same cuts as that block. The holdout is only scored."""
-    rows = core.played_on_with_rate(ev, MIN_OTHER_MINUTES, count_quick=True)
+    halftime by foul-rate group and clock band of the second foul. Counts every
+    starter who was on the floor at all after the second foul. The third_foul
+    block needs 60 seconds. Same cuts as that block. The holdout is only scored."""
+    rows = core.played_on_with_rate(ev, MIN_OTHER_MINUTES, min_secs=1)
     fit_rows, test_rows = rows[rows.season != holdout], rows[rows.season == holdout]
     fitted = core.third_foul_clock_fit(fit_rows, cuts)
-    quick = lambda r: int((r.on_secs_rest_of_half < core.PLAYED_ON_SECS).sum())
+    short = lambda r: int((r.on_secs_rest_of_half < core.PLAYED_ON_SECS).sum())
     return {
         "fit_seasons": sorted(int(s) for s in fit_rows.season.unique()), "test_season": int(holdout),
         "min_minutes": MIN_OTHER_MINUTES, "cuts": fitted["cuts"], "baseline_rate": fitted["baseline_rate"],
         "bands": [{"band": k, "label": label, "min_secs": lo, "max_secs": hi - 1} for k, label, lo, hi in core.CLOCK_BANDS],
-        "fit": {"n": fitted["n"], "quick_third_fouls": quick(fit_rows), "coef": fitted["coef"], "by_group": fitted["by_group"], "cells": fitted["cells"]},
-        "test": {**core.third_foul_clock_test(fitted, test_rows), "quick_third_fouls": quick(test_rows)},
+        "fit": {"n": fitted["n"], "short_stays": short(fit_rows), "coef": fitted["coef"], "by_group": fitted["by_group"], "cells": fitted["cells"]},
+        "test": {**core.third_foul_clock_test(fitted, test_rows), "short_stays": short(test_rows)},
     }
 
 
@@ -296,8 +296,8 @@ def print_numbers(t, lab):
 def print_clock(t):
     te, f = t["test"], t["fit"]
     label = {b["band"]: b["label"] for b in t["bands"]}
-    print(f"Third foul before halftime by foul-rate group and clock, counting third fouls that came in under 60 seconds on the floor.")
-    print(f"  Fitted on {' and '.join(str(s) for s in t['fit_seasons'])}: {f['n']} starters, {f['quick_third_fouls']} of them with a quick third foul. Tested on {t['test_season']}: {te['n']} starters, {te['quick_third_fouls']} quick.")
+    print(f"Third foul before halftime by foul-rate group and clock, every starter who was on the floor at all after the second foul.")
+    print(f"  Fitted on {' and '.join(str(s) for s in t['fit_seasons'])}: {f['n']} starters, {f['short_stays']} of them on for under 60 seconds. Tested on {t['test_season']}: {te['n']} starters, {te['short_stays']} under 60 seconds.")
     for g in te["by_group"]:
         print(f"  {g['group']}, all clock times: fitted {g['predicted']:.1%}, actual {g['actual']:.1%}, n={g['n']}")
     for c in te["cells"]:

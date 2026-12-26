@@ -351,19 +351,16 @@ PLAYED_ON_SECS = 60
 GROUPS = ["low", "middle", "high"]
 
 
-def played_on_with_rate(ev, min_minutes, count_quick=False):
-    """Starters who played on (60 seconds or more on the floor between the
+def played_on_with_rate(ev, min_minutes, min_secs=PLAYED_ON_SECS):
+    """Starters who played on (min_secs or more on the floor between the
     second foul and halftime, from clean substitution records), with each
     player's fouls per 40 minutes in his other games that season. The game
     itself is left out of the rate, so the third foul being predicted is never
     part of it. Players with fewer than min_minutes in other games are dropped.
-    count_quick also keeps starters whose third foul came before they had 60
-    seconds on the floor. Leaving them out drops real third fouls and makes
-    every rate too low."""
-    keep = ev.on_secs_rest_of_half >= PLAYED_ON_SECS
-    if count_quick:
-        keep = keep | ev.third_before_half
-    e = ev[ev.clean & keep].copy()
+    The rule looks at floor time only, never at whether he fouled. Keeping a
+    short stay only when it ended in a third foul makes every rate too high.
+    min_secs=1 keeps every starter who was on the floor at all."""
+    e = ev[ev.clean & (ev.on_secs_rest_of_half >= min_secs)].copy()
     other_min = e.season_minutes - pd.to_numeric(e.minutes, errors="coerce")
     e["rate"] = (e.season_fouls - e.final_fouls) / other_min * 40
     return e[(other_min >= min_minutes) & e.rate.notna()]
@@ -446,9 +443,9 @@ def third_foul_clock_fit(rows, cuts):
     """Chance of a third foul before halftime by foul-rate group and by the
     clock band of the second foul. A logistic fit with one term per group and
     one per band, so each of the nine cells borrows from the whole fit season
-    instead of standing on its own 150 or so starters. Rows must count quick
-    third fouls (played_on_with_rate with count_quick). Nothing here may see
-    the test season."""
+    instead of standing on its own 200 or so starters. Rows are every starter
+    who was on the floor at all (played_on_with_rate with min_secs=1). Nothing
+    here may see the test season."""
     g, b, X = _cells(rows, cuts)
     y = rows.third_before_half.to_numpy(float)
     w = _logit_fit(X, y)
