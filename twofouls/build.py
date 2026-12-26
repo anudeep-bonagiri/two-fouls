@@ -105,6 +105,26 @@ def third_foul_clock_block(ev, holdout, cuts):
     }
 
 
+LOW_RISK = 0.10  # a cell counts as low risk when its real test season rate is under this
+
+
+def sat_low_risk_block(ev, holdout, clock):
+    """A count, not a result: test season starters with a foul rate who sat
+    (under PLAYED_ON_SECS on the floor between the second foul and halftime)
+    in a group and clock cell whose real rate that season, among starters who
+    were on the floor, was under LOW_RISK. It does not say what playing them
+    would have done."""
+    rows = core.played_on_with_rate(ev[ev.season == holdout], MIN_OTHER_MINUTES, min_secs=0)
+    sat = rows[rows.on_secs_rest_of_half < core.PLAYED_ON_SECS]
+    g, b = core.rate_group(sat.rate, clock["cuts"]), core.clock_band(sat.secs_left_in_half)
+    label = {x["band"]: x["label"] for x in clock["bands"]}
+    cells = [{"group": c["group"], "band": c["band"], "label": label[c["band"]], "actual": c["actual"],
+              "sat": int(((g == c["group"]) & (b == c["band"])).sum())}
+             for c in clock["test"]["cells"] if c["actual"] < LOW_RISK]
+    return {"season": int(holdout), "under": LOW_RISK, "played_on_secs": core.PLAYED_ON_SECS,
+            "sat_with_rate": int(len(sat)), "sat_low_risk": sum(c["sat"] for c in cells), "cells": cells}
+
+
 def labels_block(ev, season, reps):
     """The points model on one season, twice, on the same second fouls: who
     played on told by the no-lineup rule (named in a play before halftime), and
@@ -243,11 +263,12 @@ def main():
         "third_foul": third_foul_block(ev, holdout), "labels_2026": labels_block(ev, holdout, reps),
     }
     out["third_foul_clock"] = third_foul_clock_block(ev, holdout, out["third_foul"]["cuts"])
+    out["sat_low_risk"] = sat_low_risk_block(ev, holdout, out["third_foul_clock"])
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(out, f)
-    # Teams and players for the picker, from the three newest seasons' box scores.
-    roster.write(raw, os.path.join(os.path.dirname(out_path), "roster.json"), seasons[-3:])
+    # Teams and players for the picker: the three newest model seasons, and the season being played now if its box scores are in raw.
+    roster.write(raw, os.path.join(os.path.dirname(out_path), "roster.json"), roster.with_newer(raw, seasons[-3:]))
     s = dict(out); s["model"] = {"outcome": "halftime", "priced": model["priced"], "shrink": model["shrink"], "placebo": model["placebo"], "all": model["all"], "buckets": [{k: v for k, v in b.items() if k != "draws"} for b in model["buckets"]]}
     s["on_floor"] = {k: v for k, v in on_floor.items() if k != "chart"}
     print(json.dumps(s, indent=1))
@@ -274,6 +295,9 @@ def main():
 
     print_numbers(out["third_foul"], out["labels_2026"])
     print_clock(out["third_foul_clock"])
+    sl = out["sat_low_risk"]
+    print(f"A count, not a result: in {sl['season']}, {sl['sat_low_risk']} of the {sl['sat_with_rate']} starters with a foul rate who sat (under {sl['played_on_secs']} seconds on the floor) were in a cell whose real rate was under {sl['under']:.0%}: "
+          + ", ".join(f"{c['group']} {c['label']} {c['sat']} ({c['actual']:.1%})" for c in sl["cells"]) + ".")
 
 
 def print_numbers(t, lab):
