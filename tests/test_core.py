@@ -210,66 +210,80 @@ def test_real_game_indiana_purdue_2024():
     assert not r.played_proxy and r.final_margin == -21 and r.final_fouls == 2
 
 
-def foul_rows(season, rate, third, n):
-    """n starters who played on, each with the given foul rate in other games."""
-    return pd.DataFrame(dict(season=season, clean=True, on_secs_rest_of_half=300.0, minutes=30.0, final_fouls=3.0,
+def foul_rows(season, rate, third, n, secs=300.0):
+    """n starters on the floor for secs after the second foul, each with the given foul rate in other games. The first third of them get a third foul at the end of it."""
+    return pd.DataFrame(dict(season=season, clean=True, on_secs_rest_of_half=secs, at_risk_secs=secs, minutes=30.0, final_fouls=3.0,
                              season_minutes=430.0, season_fouls=3.0 + rate * 10, third_before_half=[i < third for i in range(n)]))
 
 
-def test_foul_rate_leaves_out_the_game_itself_and_needs_minutes_and_floor_time():
+def test_time_at_risk_stops_at_the_third_foul_and_skips_the_bench():
+    pbp, box = small_game()
+    ev = core.add_on_floor(core.second_foul_events(pbp, box), pbp).set_index("athlete_id")
+    assert ev.loc[2.0, "at_risk_secs"] == 600 and ev.loc[2.0, "on_secs_rest_of_half"] == 700   # second foul at 1900, third at 1300, half ends at 1200
+    assert ev.loc[1.0, "at_risk_secs"] == 0                                                      # came straight out
+
+
+def test_board_counts_exact_minute_marks_and_starters_with_fewer_fouls_apart():
+    pbp, box = small_game()
+    ev = core.add_on_floor(core.second_foul_events(pbp, box), pbp)
+    chart = {r["minute"]: r for r in core.floor_share_by_minute(ev)}
+    assert chart[4]["n"] == 0 and chart[5]["n"] == 1 and chart[9]["n"] == 2        # second fouls at 5:00 and 8:20 into the game
+    assert chart[19]["share"] == 0.5 and chart[20]["share"] == 1.0                  # player 1 sits until halftime, then both play
+    on, n = core.fewer_fouls_floor_counts(pbp, box)
+    assert n[4] == 3 and n[5] == 2 and n[9] == 1 and n[20] == 1 and on[20] == 1     # player 3 gets his second in the second half
+
+
+def test_design_can_run_to_the_final_score():
+    ev = pd.DataFrame(dict(season=2015, team_id=1, played_proxy=[True, False], habit=0.5, strength_gap=4.0, margin_at_half=[3, 1], margin_at_foul=[1, 1],
+                           final_margin=[9, -2], secs_left_in_half=600, foul_secs=1800))
+    assert core.design(ev)[0].tolist() == [2, 0] and core.design(ev)[3][0, 1] == 1.0
+    assert core.design(ev, until="end")[0].tolist() == [8, -3] and core.design(ev, until="end")[3][0, 1] == 3.0
+
+
+def test_foul_rate_leaves_out_the_game_itself_and_needs_minutes_and_clean_records():
     ev = foul_rows(2025, 4.0, 1, 2)
     ev.loc[1, ["season_minutes", "season_fouls"]] = [100.0, 9.0]        # 70 other minutes: too few
-    sat = foul_rows(2025, 4.0, 0, 1).assign(on_secs_rest_of_half=59.0)   # under 60 seconds on the floor
     unclean = foul_rows(2025, 4.0, 0, 1).assign(clean=False)
-    rows = core.played_on_with_rate(pd.concat([ev, sat, unclean], ignore_index=True), 100)
+    rows = core.with_rate(pd.concat([ev, unclean], ignore_index=True), 100)
     assert len(rows) == 1
     assert rows.rate.iloc[0] == pytest.approx(4.0)   # (43 - 3) fouls in (430 - 30) minutes, per 40
 
 
-def test_third_foul_groups_are_fitted_on_one_season_and_only_scored_on_the_other():
-    fit = pd.concat([foul_rows(2025, 2.0, 10, 100), foul_rows(2025, 3.0, 20, 100), foul_rows(2025, 5.0, 30, 100)], ignore_index=True)
-    test = pd.concat([foul_rows(2026, 2.0, 5, 50), foul_rows(2026, 3.0, 10, 50), foul_rows(2026, 5.0, 25, 100)], ignore_index=True)
-    fitted = core.third_foul_fit(core.played_on_with_rate(fit, 100))
-    c = fitted["cuts"]
-    assert 2.0 <= c[0] < 3.0 <= c[1] < 5.0 and fitted["baseline_rate"] == pytest.approx(0.2)
-    assert [b["rate"] for b in fitted["by_group"]] == pytest.approx([0.1, 0.2, 0.3])
-    t = core.third_foul_test(fitted, core.played_on_with_rate(test, 100))
-    assert [(b["group"], b["n"]) for b in t["by_group"]] == [("low", 50), ("middle", 50), ("high", 100)]
-    assert [b["predicted"] for b in t["by_group"]] == pytest.approx([0.1, 0.2, 0.3])   # from 2025, not refitted
-    assert [b["actual"] for b in t["by_group"]] == pytest.approx([0.1, 0.2, 0.25])
-    assert t["gap_before"] == pytest.approx((0.1 * 50 + 0 * 50 + 0.05 * 100) / 200)
-    assert t["gap_after"] == pytest.approx(0.05 * 100 / 200)
-    y = test.third_before_half.to_numpy(float)
-    assert t["brier_baseline"] == pytest.approx(((0.2 - y) ** 2).mean())
-
-
-def test_who_played_on_does_not_depend_on_whether_he_fouled():
-    ev = pd.concat([foul_rows(2025, 4.0, 0, 3), foul_rows(2025, 4.0, 1, 1).assign(on_secs_rest_of_half=20.0),
-                    foul_rows(2025, 4.0, 0, 1).assign(on_secs_rest_of_half=20.0)], ignore_index=True)
-    assert len(core.played_on_with_rate(ev, 100)) == 3
-    sat = foul_rows(2025, 4.0, 0, 1).assign(on_secs_rest_of_half=0.0)
-    rows = core.played_on_with_rate(pd.concat([ev, sat], ignore_index=True), 100, min_secs=1)
+def test_who_stayed_on_does_not_depend_on_whether_he_fouled():
+    ev = pd.concat([foul_rows(2025, 4.0, 0, 3), foul_rows(2025, 4.0, 1, 1, secs=20.0), foul_rows(2025, 4.0, 0, 1, secs=20.0), foul_rows(2025, 4.0, 0, 1, secs=0.0)], ignore_index=True)
+    rows = core.stayed_on(ev)
     assert len(rows) == 5 and rows.third_before_half.sum() == 1   # both 20 second stays are in, fouled or not. The one who sat is out.
-    flipped = ev.assign(third_before_half=~ev.third_before_half)
-    assert len(core.played_on_with_rate(flipped, 100, min_secs=1)) == len(core.played_on_with_rate(ev, 100, min_secs=1))
+    assert len(core.stayed_on(ev.assign(third_before_half=~ev.third_before_half))) == 5
 
 
-def test_third_foul_by_group_and_clock_is_fitted_on_one_season_and_scored_on_the_other():
-    def cell(season, rate, secs, third, n):
-        return foul_rows(season, rate, third, n).assign(secs_left_in_half=secs)
-    # Odds double from low to high and double again from late to early, so the two-term fit is exact.
-    fit = pd.concat([cell(2025, 2.0, 100, 10, 100), cell(2025, 2.0, 900, 20, 110), cell(2025, 5.0, 100, 20, 110), cell(2025, 5.0, 900, 40, 130)], ignore_index=True)
-    fitted = core.third_foul_clock_fit(core.played_on_with_rate(fit, 100, min_secs=1), [2.9, 3.7])
-    rate = {(c["group"], c["band"]): c["rate"] for c in fitted["cells"]}
-    assert rate[("low", "under5")] == pytest.approx(10 / 100, abs=0.01) and rate[("high", "over10")] == pytest.approx(40 / 130, abs=0.01)
-    assert rate[("low", "over10")] > rate[("low", "under5")] and rate[("high", "under5")] > rate[("low", "under5")]
-    assert core.clock_band(pd.Series([1200, 600, 599, 300, 299, 0])).tolist() == ["over10", "over10", "5to10", "5to10", "under5", "under5"]
-    test = pd.concat([cell(2026, 2.0, 100, 5, 50), cell(2026, 5.0, 900, 30, 60)], ignore_index=True)
-    t = core.third_foul_clock_test(fitted, core.played_on_with_rate(test, 100, min_secs=1))
-    got = {(c["group"], c["band"]): c for c in t["cells"]}
-    assert got[("low", "under5")]["n"] == 50 and got[("low", "under5")]["actual"] == pytest.approx(0.1)
-    assert got[("high", "over10")]["actual"] == pytest.approx(0.5) and got[("high", "over10")]["predicted"] == pytest.approx(rate[("high", "over10")])
-    assert t["n"] == 110 and t["gap_group_and_clock"] < t["gap_one_rate"]
+def test_chance_goes_up_with_minutes_and_minutes_to_turns_it_round():
+    c = core.chance_by(2.0, [2, 4, 8])
+    assert c[0] < c[1] < c[2] and core.chance_by(2.0, 0) == 0
+    assert core.chance_by(2.0, core.minutes_to(2.0, 0.2)) == pytest.approx(0.2)
+
+
+def test_kaplan_meier_counts_a_starter_only_while_he_is_on_the_floor():
+    # Ten starters. Two foul at minute 2. Four come out clean at minute 3. One of the four left fouls at minute 5.
+    share = core.kaplan_meier([2, 2, 3, 3, 3, 3, 5, 6, 6, 6], [1, 1, 0, 0, 0, 0, 1, 0, 0, 0], [1, 2, 5])
+    assert [s[0] for s in share] == pytest.approx([0, 0.2, 1 - 0.8 * 0.75])
+    assert [s[3] for s in share] == [10, 10, 4]
+    assert share[1][1] < 0.2 < share[1][2]
+
+
+def test_third_foul_rates_are_fitted_on_one_season_and_only_scored_on_the_other():
+    fit = pd.concat([foul_rows(2025, 2.0, 5, 100), foul_rows(2025, 3.0, 10, 100), foul_rows(2025, 5.0, 20, 100)], ignore_index=True)
+    test = pd.concat([foul_rows(2026, 2.0, 5, 100), foul_rows(2026, 3.0, 10, 100), foul_rows(2026, 5.0, 40, 100)], ignore_index=True)
+    fitted = core.third_foul_fit(core.stayed_on(core.with_rate(fit, 100)))
+    c = fitted["cuts"]
+    assert 2.0 <= c[0] < 3.0 <= c[1] < 5.0
+    assert [b["per_40"] for b in fitted["by_group"]] == pytest.approx([5 / 500 * 40, 10 / 500 * 40, 20 / 500 * 40])   # third fouls over 100 stays of 5 minutes
+    t = core.third_foul_test(fitted, core.stayed_on(core.with_rate(test, 100)))
+    assert [(b["group"], b["n"]) for b in t["by_group"]] == [("low", 100), ("middle", 100), ("high", 100)]
+    high = t["by_group"][2]
+    assert high["per_40"] == pytest.approx(40 / 500 * 40)
+    assert high["points"][1]["fitted"] == pytest.approx(1 - np.exp(-20 / 500 * 4))   # from 2025, not refitted
+    assert high["points"][2]["actual"] == pytest.approx(0.4)                          # by minute 6 all 40 have fouled
+    assert t["gap_group"] < t["gap_one_rate"]
 
 
 def test_design_and_habit_take_the_on_floor_label():

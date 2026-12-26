@@ -72,57 +72,76 @@ MIN_OTHER_MINUTES = 100  # minutes in his other games before a player gets a fou
 
 
 def third_foul_block(ev, holdout):
-    """Chance of a third foul before halftime for starters who played on, by
-    foul-rate group. Cuts and group rates come from the seasons before the
-    holdout that have substitution rows. The holdout is only scored."""
-    rows = core.played_on_with_rate(ev, MIN_OTHER_MINUTES)
-    fit_rows = rows[rows.season != holdout]
-    fitted = core.third_foul_fit(fit_rows)
-    return {
-        "fit_seasons": sorted(int(s) for s in fit_rows.season.unique()), "test_season": int(holdout),
-        "min_minutes": MIN_OTHER_MINUTES, "played_on_secs": core.PLAYED_ON_SECS,
-        "cuts": fitted["cuts"], "baseline_rate": fitted["baseline_rate"],
-        "fit": {"n": fitted["n"], "games_with_subs": int(ev[ev.has_subs & (ev.season != holdout)].game_id.nunique()), "by_group": fitted["by_group"]},
-        "test": core.third_foul_test(fitted, rows[rows.season == holdout]),
-    }
-
-
-def third_foul_clock_block(ev, holdout, cuts):
     """The number the page shows beside a player: chance of a third foul before
-    halftime by foul-rate group and clock band of the second foul. Counts every
-    starter who was on the floor at all after the second foul. The third_foul
-    block needs 60 seconds. Same cuts as that block. The holdout is only scored."""
-    rows = core.played_on_with_rate(ev, MIN_OTHER_MINUTES, min_secs=1)
+    halftime by foul-rate group and by how many more minutes he plays. Cuts and
+    rates come from the seasons before the holdout that have substitution rows.
+    The holdout is only scored."""
+    rows = core.stayed_on(core.with_rate(ev, MIN_OTHER_MINUTES))
     fit_rows, test_rows = rows[rows.season != holdout], rows[rows.season == holdout]
-    fitted = core.third_foul_clock_fit(fit_rows, cuts)
-    short = lambda r: int((r.on_secs_rest_of_half < core.PLAYED_ON_SECS).sum())
+    fitted = core.third_foul_fit(fit_rows)
+    for g in fitted["by_group"]:
+        g["minutes_to_1_in_5"] = core.minutes_to(g["per_40"], 0.2)
+    # Does the part of the half still matter once minutes are counted? Third fouls per 40 minutes on the floor, by minutes left at the second foul.
+    by_clock = []
+    for label, lo, hi in BUCKETS:
+        r = rows[(rows.secs_left_in_half >= lo) & (rows.secs_left_in_half < hi)]
+        by_clock.append({"label": label, "n": int(len(r)), "per_40": float(r.third_before_half.sum() / (r.at_risk_secs.sum() / 60) * 40),
+                         "minutes_left": float(r.secs_left_in_half.mean() / 60), "minutes_played": float(r.on_secs_rest_of_half.mean() / 60)})
+    # Does it matter whether he stayed on or sat first and came back? Same rate, split at his first trip to the bench.
+    stayed = rows.third_before_half & (rows.unbroken_secs == rows.at_risk_secs)
+    back = rows.at_risk_secs.sum() - rows.unbroken_secs.sum()
+    by_stay = {"stayed_on": float(stayed.sum() / rows.unbroken_secs.sum() * core.GAME), "came_back": float((rows.third_before_half & ~stayed).sum() / back * core.GAME)}
     return {
         "fit_seasons": sorted(int(s) for s in fit_rows.season.unique()), "test_season": int(holdout),
-        "min_minutes": MIN_OTHER_MINUTES, "cuts": fitted["cuts"], "baseline_rate": fitted["baseline_rate"],
-        "bands": [{"band": k, "label": label, "min_secs": lo, "max_secs": hi - 1} for k, label, lo, hi in core.CLOCK_BANDS],
-        "fit": {"n": fitted["n"], "short_stays": short(fit_rows), "coef": fitted["coef"], "by_group": fitted["by_group"], "cells": fitted["cells"]},
-        "test": {**core.third_foul_clock_test(fitted, test_rows), "short_stays": short(test_rows)},
+        "min_minutes": MIN_OTHER_MINUTES, "minutes": core.MINUTES,
+        "games_with_subs": int(ev[ev.has_subs & (ev.season != holdout)].game_id.nunique()),
+        "fit": fitted, "test": core.third_foul_test(fitted, test_rows), "by_clock": by_clock, "by_stay": by_stay,
     }
 
 
-LOW_RISK = 0.10  # a cell counts as low risk when its real test season rate is under this
+def sat_block(ev, holdout, third):
+    """A count from the fitted rates, not a result: test season starters with a
+    foul rate and a minute or more left who never came back before halftime, and
+    how many of them would have stayed under a 10 and a 20 in 100 chance of a
+    third foul even playing every second that was left. It does not say what
+    playing them would have done to the score."""
+    rows = core.with_rate(ev[ev.season == holdout], MIN_OTHER_MINUTES)
+    sat = rows[(rows.on_secs_rest_of_half == 0) & (rows.secs_left_in_half >= 60)]
+    per_40 = core.rate_group(sat.rate, third["fit"]["cuts"]).map({g["group"]: g["per_40"] for g in third["fit"]["by_group"]}).to_numpy(float)
+    chance = core.chance_by(per_40, sat.secs_left_in_half / 60)
+    return {"season": int(holdout), "sat": int(len(sat)), "under_10": int((chance < 0.10).sum()), "under_20": int((chance < 0.20).sum())}
 
 
-def sat_low_risk_block(ev, holdout, clock):
-    """A count, not a result: test season starters with a foul rate who sat
-    (under PLAYED_ON_SECS on the floor between the second foul and halftime)
-    in a group and clock cell whose real rate that season, among starters who
-    were on the floor, was under LOW_RISK. It does not say what playing them
-    would have done."""
-    rows = core.played_on_with_rate(ev[ev.season == holdout], MIN_OTHER_MINUTES, min_secs=0)
-    sat = rows[rows.on_secs_rest_of_half < core.PLAYED_ON_SECS]
-    g, b = core.rate_group(sat.rate, clock["cuts"]), core.clock_band(sat.secs_left_in_half)
-    label = {x["band"]: x["label"] for x in clock["bands"]}
-    cells = [{"group": c["group"], "band": c["band"], "label": label[c["band"]], "actual": c["actual"],
-              "sat": int(((g == c["group"]) & (b == c["band"])).sum())}
-             for c in clock["test"]["cells"] if c["actual"] < LOW_RISK]
-    return {"season": int(holdout), "under": LOW_RISK, "played_on_secs": core.PLAYED_ON_SECS,
-            "sat_with_rate": int(len(sat)), "sat_low_risk": sum(c["sat"] for c in cells), "cells": cells}
+def one_effect(design, reps):
+    y, d, z, X, cl = design
+    codes, G = core.cluster_moments(y, d, z, X, cl)
+    f = fit(G, core.resample_counts(len(codes), reps))
+    return {k: f[k] for k in ("n", "effect", "lo", "hi", "proven")}
+
+
+LAST_MINUTES = 2
+
+
+def buzzer_block(train, reps):
+    """The points model run to the final score instead of halftime, and the same
+    check on both: second fouls in the last LAST_MINUTES minutes of the half,
+    where playing on has almost no time to cost anything."""
+    late = train[train.secs_left_in_half < LAST_MINUTES * 60]
+    return {"final": one_effect(core.design(train, until="end"), reps), "last_minutes": LAST_MINUTES,
+            "check_final": one_effect(core.design(late, until="end"), reps), "check_half": one_effect(core.design(late), reps)}
+
+
+def early_groups(raw, season, cuts):
+    """How settled a foul-rate group is on December 23: of the players with
+    enough minutes by then, the share who end that season in another group."""
+    b = pd.read_parquet(os.path.join(raw, f"player_box_{season}.parquet"), columns=["athlete_id", "minutes", "fouls", "game_date"])
+    b = b.assign(minutes=pd.to_numeric(b.minutes, errors="coerce"), fouls=pd.to_numeric(b.fouls, errors="coerce"))
+    full = b.groupby("athlete_id")[["minutes", "fouls"]].sum()
+    early = b[pd.to_datetime(b.game_date) <= f"{season - 1}-12-23"].groupby("athlete_id")[["minutes", "fouls"]].sum()
+    early = early[early.minutes >= MIN_OTHER_MINUTES]
+    full = full.loc[early.index]
+    a, z = (core.rate_group(x.fouls / x.minutes * 40, cuts) for x in (early, full))
+    return {"season": int(season), "through": f"{season - 1}-12-23", "players": int(len(early)), "changed": float((a != z).mean())}
 
 
 def labels_block(ev, season, reps):
@@ -171,7 +190,7 @@ def main():
     seasons = [int(s) for s in sys.argv[3:]] or [2015, 2016, 2017, 2018, 2019, 2020, 2022, 2023, 2024, 2025, 2026]
     reps = int(os.environ.get("TWOFOULS_REPS", "4000"))
     holdout = seasons[-1]
-    parts, rates, games = [], [], {}
+    parts, games, fewer = [], {}, np.zeros((2, 40))
     for s in seasons:
         pbp, box = core.load_season(raw, s)
         games[s] = int(pbp.game_id.nunique())
@@ -182,6 +201,7 @@ def main():
         r = box.assign(minutes=mins, fouls=pd.to_numeric(box.fouls, errors="coerce")).groupby("athlete_id")[["minutes", "fouls"]].sum()
         ev = ev.join(r.rename(columns={"minutes": "season_minutes", "fouls": "season_fouls"}), on="athlete_id")
         parts.append(ev)
+        fewer += core.fewer_fouls_floor_counts(pbp, box)
         print(f"{s}: {games[s]} games, {len(ev)} two-foul starters", flush=True)
     ev = core.add_habit(pd.concat(parts, ignore_index=True))
     os.makedirs("data", exist_ok=True)
@@ -191,6 +211,8 @@ def main():
     subs = ev[ev.has_subs]
     clean = subs[subs.clean]
     chart = core.floor_share_by_minute(clean)
+    for row, on, n in zip(chart, *fewer):
+        row["fewer"], row["fewer_n"] = (on / n if n else None), int(n)
     played = clean[clean.on_secs_rest_of_half > 0]
     played60 = clean[clean.on_secs_rest_of_half >= 60]
     two_rate = played.third_before_half.sum() / played.on_secs_rest_of_half.sum() * core.GAME
@@ -262,8 +284,9 @@ def main():
         "on_floor": on_floor, "model": model, "holdout": scored, "backtest": backtest, "card": card,
         "third_foul": third_foul_block(ev, holdout), "labels_2026": labels_block(ev, holdout, reps),
     }
-    out["third_foul_clock"] = third_foul_clock_block(ev, holdout, out["third_foul"]["cuts"])
-    out["sat_low_risk"] = sat_low_risk_block(ev, holdout, out["third_foul_clock"])
+    out["sat"] = sat_block(ev, holdout, out["third_foul"])
+    out["buzzer"] = buzzer_block(train, reps)
+    out["early_groups"] = early_groups(raw, holdout, out["third_foul"]["fit"]["cuts"])
     os.makedirs(os.path.dirname(out_path), exist_ok=True)
     with open(out_path, "w") as f:
         json.dump(out, f)
@@ -294,40 +317,33 @@ def main():
     print(f"Check pointed at the margin before the foul, where playing on can have no effect: {pl['effect']:+.2f} ({pl['lo']:+.2f} to {pl['hi']:+.2f}).")
 
     print_numbers(out["third_foul"], out["labels_2026"])
-    print_clock(out["third_foul_clock"])
-    sl = out["sat_low_risk"]
-    print(f"A count, not a result: in {sl['season']}, {sl['sat_low_risk']} of the {sl['sat_with_rate']} starters with a foul rate who sat (under {sl['played_on_secs']} seconds on the floor) were in a cell whose real rate was under {sl['under']:.0%}: "
-          + ", ".join(f"{c['group']} {c['label']} {c['sat']} ({c['actual']:.1%})" for c in sl["cells"]) + ".")
+    s, z, g = out["sat"], out["buzzer"], out["early_groups"]
+    print(f"A count from the fitted rates, not a result: in {s['season']}, {s['sat']} starters with a foul rate and a minute or more left never came back before halftime. Even playing every second left, {s['under_10']} had under a 10% chance of a third foul and {s['under_20']} under 20%.")
+    r = lambda x: f"{x['effect']:+.2f} points ({x['lo']:+.2f} to {x['hi']:+.2f})"
+    print(f"Points model run to the final score: {r(z['final'])}. The check, second fouls in the last {z['last_minutes']} minutes of the half: {r(z['check_final'])} to the final score, {r(z['check_half'])} to halftime.")
+    print(f"Foul-rate groups on {g['through']}: {g['changed']:.0%} of {g['players']} players with {MIN_OTHER_MINUTES} minutes by then ended the season in another group.")
+    print("chart, starters with fewer than two fouls:", " ".join(f"{c['minute']}:{c['fewer']:.2f}" for c in chart if c["fewer"] is not None))
 
 
 def print_numbers(t, lab):
-    te, fs = t["test"], t["fit_seasons"]
-    print(f"Third foul before halftime, starters who played on ({t['played_on_secs']} seconds or more on the floor after the second foul).")
-    print(f"  Fitted on {' and '.join(str(s) for s in fs)} only: {t['fit']['n']} starters from {t['fit']['games_with_subs']} games with substitution rows. Earlier seasons have none.")
-    print(f"  Groups by fouls per 40 minutes in his other games: low up to {t['cuts'][0]}, middle up to {t['cuts'][1]}, high above. At least {t['min_minutes']} minutes in other games.")
-    print(f"  Tested on {t['test_season']}, {te['n']} starters the fit never saw:")
-    for g in te["by_group"]:
-        print(f"    {g['group']}: predicted {g['predicted']:.1%}, actual {g['actual']:.1%} ({g['actual_lo']:.1%} to {g['actual_hi']:.1%}), n={g['n']}")
-    print(f"  One rate for everyone ({t['baseline_rate']:.1%}) misses a group's real rate by {te['gap_before'] * 100:.1f} in 100. His own group's rate misses by {te['gap_after'] * 100:.1f}.")
-    print(f"  Brier score {te['brier_model']:.4f} against {te['brier_baseline']:.4f} for one rate. All {t['test_season']} starters who played on: {te['actual_rate']:.1%}.")
+    te, f = t["test"], t["fit"]
+    print("Third foul before halftime, by foul-rate group and by more minutes on the floor. Every starter who was on the floor at all after the second foul.")
+    print(f"  Fitted on {' and '.join(str(s) for s in t['fit_seasons'])} only: {f['n']} starters, {f['thirds']} third fouls in {f['floor_minutes']:.0f} minutes on the floor, from {t['games_with_subs']} games with substitution rows. Earlier seasons have none.")
+    print(f"  Groups by fouls per 40 minutes in his other games: low up to {f['cuts'][0]}, middle up to {f['cuts'][1]}, high above. At least {t['min_minutes']} minutes in other games.")
+    print(f"  Tested on {t['test_season']}: {te['n']} starters the fit never saw. The real share is the Kaplan-Meier curve.")
+    for g, h in zip(f["by_group"], te["by_group"]):
+        print(f"    {g['group']}: {g['per_40']:.2f} third fouls per 40 minutes on the floor (real {h['per_40']:.2f}), 1 in 5 after {g['minutes_to_1_in_5']:.1f} minutes")
+        for p in h["points"]:
+            print(f"      {p['minutes']} more minutes: fitted {p['fitted']:.1%}, real {p['actual']:.1%} ({p['actual_lo']:.1%} to {p['actual_hi']:.1%}), {p['still_on']} starters still on")
+    print(f"  Average miss over groups and minutes, in 100: his group's rate {te['gap_group'] * 100:.1f}, one rate for everyone ({f['per_40']:.2f}) {te['gap_one_rate'] * 100:.1f}.")
+    print(f"  Third fouls per 40 minutes on the floor: {t['by_stay']['stayed_on']:.2f} before he first came out, {t['by_stay']['came_back']:.2f} after he came back.")
+    for c in t["by_clock"]:
+        print(f"    second foul with {c['label']}: {c['per_40']:.2f} third fouls per 40 minutes on the floor, {c['minutes_played']:.1f} minutes played of {c['minutes_left']:.1f} left, n={c['n']}")
     r, o, df = lab["rule"], lab["on_floor"], lab["difference"]
     print(f"Play-on effect to halftime on {lab['season']}, same {r['n']} second fouls, two ways of telling who played on:")
     print(f"  No-lineup rule: {r['effect']:+.2f} points ({r['lo']:+.2f} to {r['hi']:+.2f}). On-floor seconds: {o['effect']:+.2f} ({o['lo']:+.2f} to {o['hi']:+.2f}).")
     print(f"  On-floor minus rule: {df['effect']:+.2f} ({df['lo']:+.2f} to {df['hi']:+.2f}). The two ranges {'overlap' if lab['agree'] else 'do not overlap'}.")
-    print(f"  The rule calls {lab['rule_sat']} sat, and {lab['rule_sat_but_played_on']} of them were on the floor {t['played_on_secs']} seconds or more ({lab['rule_sat_but_on_floor_at_all']} for any time at all). It calls {lab['rule_played']} played, and {lab['rule_played_but_sat']} of them were not.")
-
-
-def print_clock(t):
-    te, f = t["test"], t["fit"]
-    label = {b["band"]: b["label"] for b in t["bands"]}
-    print(f"Third foul before halftime by foul-rate group and clock, every starter who was on the floor at all after the second foul.")
-    print(f"  Fitted on {' and '.join(str(s) for s in t['fit_seasons'])}: {f['n']} starters, {f['short_stays']} of them on for under 60 seconds. Tested on {t['test_season']}: {te['n']} starters, {te['short_stays']} under 60 seconds.")
-    for g in te["by_group"]:
-        print(f"  {g['group']}, all clock times: fitted {g['predicted']:.1%}, actual {g['actual']:.1%}, n={g['n']}")
-    for c in te["cells"]:
-        print(f"    {c['group']}, {label[c['band']]}: fitted {c['predicted']:.1%}, actual {c['actual']:.1%} ({c['actual_lo']:.1%} to {c['actual_hi']:.1%}), n={c['n']}")
-    print(f"  Miss against each cell's real {t['test_season']} rate, in 100: one rate for everyone ({t['baseline_rate']:.1%}) {te['gap_one_rate'] * 100:.1f}, his group's rate {te['gap_group'] * 100:.1f}, group and clock {te['gap_group_and_clock'] * 100:.1f}.")
-    print(f"  Brier score: one rate {te['brier_one_rate']:.4f}, group {te['brier_group']:.4f}, group and clock {te['brier_group_and_clock']:.4f}.")
+    print(f"  The rule calls {lab['rule_sat']} sat, and {lab['rule_sat_but_played_on']} of them were on the floor {core.PLAYED_ON_SECS} seconds or more ({lab['rule_sat_but_on_floor_at_all']} for any time at all). It calls {lab['rule_played']} played, and {lab['rule_played_but_sat']} of them were not.")
 
 
 if __name__ == "__main__":

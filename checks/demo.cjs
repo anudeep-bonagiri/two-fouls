@@ -58,6 +58,13 @@ function stop(expected, saw) { console.log(`FAIL demo: expected ${expected}; saw
     const group = async () => ((await text('foul-group')) || '').toLowerCase().match(/low|middle|high/)?.[0] || null;
     const c0 = await chance(), g0 = await group();
     if (c0 === null || g0 === null) stop('his chance as "N in 100" [data-testid="third-chance"] and his group low, middle or high [data-testid="foul-group"]', `${await text('third-chance')} / ${await text('foul-group')}`);
+    // More minutes with two fouls, higher chance. Every choice, in order.
+    const mins = page.locator('select[data-testid="minutes"]');
+    if (!(await mins.count())) stop('a picker for the minutes he plays (select[data-testid="minutes"])', 'none');
+    const start = await mins.inputValue(), climb = [];
+    for (const v of await mins.evaluate((s) => [...s.options].map((o) => o.value))) { await mins.selectOption(v); climb.push(await chance()); }
+    if (climb.length < 3 || climb.some((c, i) => c === null || (i && c <= climb[i - 1]))) stop('a chance that goes up with every step in minutes', climb.join(', '));
+    await mins.selectOption(start);
     if (!body.includes('I probably should have played')) stop("the coach's quote under the case", 'no quote');
 
     // 5. A stranger picks another team and player, and the number is about that player.
@@ -71,10 +78,10 @@ function stop(expected, saw) { console.log(`FAIL demo: expected ${expected}; saw
       await player.selectOption(v);
       const c = await chance(), g = await group();
       if (c === null || g === null) stop(`a chance and a group for ${n}`, `${await text('third-chance')} / ${await text('foul-group')}`);
-      if (seen.has(g) && seen.get(g) !== c) stop(`one chance per group at the same clock`, `${g}: ${seen.get(g)} and ${c}`);
+      if (seen.has(g) && seen.get(g) !== c) stop(`one chance per group for the same minutes`, `${g}: ${seen.get(g)} and ${c}`);
       seen.set(g, c);
     }
     if (seen.size < 2) stop('Purdue players in at least two foul-rate groups, with different chances', [...seen].join(' '));
-    console.log(`ok demo: ${before}% lit, one step later ${after}%; call "${word}" (${lo} to ${hi}); Mgbako ${g0} ${c0} in 100; Purdue ${[...seen].map(([g, c]) => `${g} ${c} in 100`).join(', ')}`);
+    console.log(`ok demo: ${before}% lit, one step later ${after}%; call "${word}" (${lo} to ${hi}); Mgbako ${g0} ${c0} in 100 at ${start} minutes (${climb.join(', ')}); Purdue ${[...seen].map(([g, c]) => `${g} ${c} in 100`).join(', ')}`);
   } finally { await browser.close(); }
 })().catch((e) => { console.log(`FAIL demo: expected the page to run; saw ${String(e.message || e).split('\n')[0]}`); process.exit(1); });

@@ -56,13 +56,13 @@ def second_foul_events(pbp, box):
     two = pf[(pf.n == 2) & (pf.period_number == 1)].rename(columns={"athlete_id_1": "athlete_id"})
     two = two[["game_id", "athlete_id", "start_game_seconds_remaining", "home_score", "away_score"]]
     two = two.rename(columns={"start_game_seconds_remaining": "foul_secs"})
-    three = pf[(pf.n == 3) & (pf.period_number == 1)][["game_id", "athlete_id_1"]]
-    three = three.rename(columns={"athlete_id_1": "athlete_id"}).assign(third_before_half=True)
+    three = pf[(pf.n == 3) & (pf.period_number == 1)][["game_id", "athlete_id_1", "start_game_seconds_remaining"]]
+    three = three.rename(columns={"athlete_id_1": "athlete_id", "start_game_seconds_remaining": "third_secs"})
 
     b = box[box.starter.fillna(False).astype(bool)].drop_duplicates(["game_id", "athlete_id"])
     ev = two.merge(b, on=["game_id", "athlete_id"], how="inner")
     ev = ev.merge(three, on=["game_id", "athlete_id"], how="left")
-    ev["third_before_half"] = ev.third_before_half.fillna(False).astype(bool)
+    ev["third_before_half"] = ev.third_secs.notna()
     ev = ev.merge(last_play_first_half(pbp), on=["game_id", "athlete_id"], how="left")
     ev["played_proxy"] = ev.last_play_secs < ev.foul_secs
 
@@ -126,39 +126,64 @@ def add_on_floor(ev, pbp):
     """Add on-floor seconds from substitution records where the game has them.
 
     has_subs: the game has substitution rows. clean: his records make sense.
+    at_risk_secs: seconds on the floor from the second foul to the third foul,
+    or to halftime when there is no third. unbroken_secs: the part of it
+    before he first came out.
     """
     games_with_subs = set(pbp.loc[pbp.type_text == "Substitution", "game_id"].unique())
     recs = sub_records(pbp)
     rows = []
-    for g, a, fs in zip(ev.game_id, ev.athlete_id, ev.foul_secs):
+    for g, a, fs, ts in zip(ev.game_id, ev.athlete_id, ev.foul_secs, ev.third_secs):
         has = g in games_with_subs
         iv = on_intervals(recs.get((g, a), []), GAME - fs) if has else None
         if iv is None:
-            rows.append((has, False, np.nan, np.nan, None))
+            rows.append((has, False, np.nan, np.nan, np.nan, np.nan, None))
         else:
             fe = GAME - fs
-            rows.append((has, True, overlap(iv, fe, HALF), overlap(iv, HALF, GAME), iv))
+            end = HALF if np.isnan(ts) else GAME - ts
+            first = [x for x in iv if x[0] <= fe < x[1]]
+            rows.append((has, True, overlap(iv, fe, HALF), overlap(iv, HALF, GAME), overlap(iv, fe, end), overlap(first, fe, end), iv))
     out = ev.copy()
-    out["has_subs"], out["clean"], out["on_secs_rest_of_half"], out["on_secs_second_half"], out["intervals"] = zip(*rows) if rows else ([], [], [], [], [])
+    out["has_subs"], out["clean"], out["on_secs_rest_of_half"], out["on_secs_second_half"], out["at_risk_secs"], out["unbroken_secs"], out["intervals"] = zip(*rows) if rows else ([],) * 7
     return out
 
 
 def floor_share_by_minute(ev):
-    """Share of two-foul starters on the floor in each minute of regulation,
-    counting a player only in minutes that start after his second foul."""
-    on = np.zeros(40)
-    n = np.zeros(40)
+    """Share of two-foul starters on the floor at each minute mark of
+    regulation, counting a player only once he has his second foul. Minute 19
+    is 1:00 left in the first half, minute 20 is the start of the second."""
+    on, n = np.zeros(40), np.zeros(40)
     for fs, iv in zip(ev.foul_secs, ev.intervals):
         if iv is None:
             continue
-        fe = GAME - fs
         for m in range(40):
-            if m * 60 < fe:
-                continue
-            mid = m * 60 + 30
-            n[m] += 1
-            on[m] += any(s <= mid < e for s, e in iv)
+            if m * 60 >= GAME - fs:
+                n[m] += 1
+                on[m] += any(s <= m * 60 < e for s, e in iv)
     return [{"minute": m, "share": (on[m] / n[m]) if n[m] else None, "n": int(n[m])} for m in range(40)]
+
+
+def fewer_fouls_floor_counts(pbp, box):
+    """The comparison for the board: starters who did not have two first half
+    fouls yet, at the same minute marks, from the same games. Returns (on, n),
+    40 counts each. After halftime it is everyone who came out of the first half
+    with none or one."""
+    games = set(pbp.loc[pbp.type_text == "Substitution", "game_id"].unique())
+    pf = number_fouls(pbp)
+    two = pf[(pf.n == 2) & (pf.period_number == 1)]
+    second = dict(zip(zip(two.game_id, two.athlete_id_1), GAME - two.start_game_seconds_remaining))
+    recs = sub_records(pbp)
+    b = box[box.starter.fillna(False).astype(bool) & box.game_id.isin(games)].drop_duplicates(["game_id", "athlete_id"])
+    on, n = np.zeros(40), np.zeros(40)
+    for key in zip(b.game_id, b.athlete_id):
+        iv = on_intervals(recs.get(key, []))
+        if iv is None:
+            continue
+        for m in range(40):
+            if m * 60 < second.get(key, np.inf):
+                n[m] += 1
+                on[m] += any(s <= m * 60 < e for s, e in iv)
+    return on, n
 
 
 def team_strength(box):
@@ -211,22 +236,24 @@ def naive_effect(y, d, X):
 USABLE = ["habit", "strength_gap", "margin_at_half", "margin_at_foul"]
 
 
-def design(ev, played="played_proxy", habit="habit"):
+def design(ev, played="played_proxy", habit="habit", until="half"):
     """Outcome, treatment, instrument and controls for the points model.
     played and habit name the columns that say who played on and how often
     his team plays two-foul starters on.
 
-    Outcome: change in the team's margin from the second foul to halftime.
+    Outcome: change in the team's margin from the second foul to halftime, or
+    to the final score with until="end".
     Controls: constant, strength gap scaled by the share of the game that is
-    left before halftime, margin at the foul, share of the half left.
+    left before then, margin at the foul, share of the half left.
     """
-    e = ev.dropna(subset=[habit] + USABLE[1:])
-    y = (e.margin_at_half - e.margin_at_foul).to_numpy(float)
+    end, secs = ("margin_at_half", "secs_left_in_half") if until == "half" else ("final_margin", "foul_secs")
+    e = ev.dropna(subset=[habit, end] + USABLE[1:])
+    y = (e[end] - e.margin_at_foul).to_numpy(float)
     d = e[played].to_numpy(float)
     z = e[habit].to_numpy(float)
     X = np.column_stack([
         np.ones(len(e)),
-        (e.strength_gap * e.secs_left_in_half / GAME).to_numpy(float),
+        (e.strength_gap * e[secs] / GAME).to_numpy(float),
         e.margin_at_foul.to_numpy(float),
         (e.secs_left_in_half / HALF).to_numpy(float),
     ])
@@ -354,21 +381,24 @@ def placebo_design(ev):
 
 PLAYED_ON_SECS = 60
 GROUPS = ["low", "middle", "high"]
+MINUTES = [2, 4, 6, 8, 10]  # more minutes on the floor a coach can pick
 
 
-def played_on_with_rate(ev, min_minutes, min_secs=PLAYED_ON_SECS):
-    """Starters who played on (min_secs or more on the floor between the
-    second foul and halftime, from clean substitution records), with each
-    player's fouls per 40 minutes in his other games that season. The game
-    itself is left out of the rate, so the third foul being predicted is never
-    part of it. Players with fewer than min_minutes in other games are dropped.
-    The rule looks at floor time only, never at whether he fouled. Keeping a
-    short stay only when it ended in a third foul makes every rate too high.
-    min_secs=1 keeps every starter who was on the floor at all."""
-    e = ev[ev.clean & (ev.on_secs_rest_of_half >= min_secs)].copy()
+def with_rate(ev, min_minutes):
+    """Starters with clean substitution records and their fouls per 40 minutes
+    in their other games that season. The game itself is left out of the rate,
+    so the third foul being predicted is never part of it. Players with fewer
+    than min_minutes in other games are dropped."""
+    e = ev[ev.clean].copy()
     other_min = e.season_minutes - pd.to_numeric(e.minutes, errors="coerce")
     e["rate"] = (e.season_fouls - e.final_fouls) / other_min * 40
     return e[(other_min >= min_minutes) & e.rate.notna()]
+
+
+def stayed_on(rows):
+    """Starters who were on the floor at all after the second foul. The rule
+    looks at floor time, never at whether he fouled."""
+    return rows[(rows.on_secs_rest_of_half > 0)]
 
 
 def rate_group(rate, cuts):
@@ -376,126 +406,66 @@ def rate_group(rate, cuts):
     return pd.cut(rate, [-1, cuts[0], cuts[1], 1e9], labels=GROUPS).astype(str)
 
 
+def chance_by(per_40, minutes):
+    """Chance of a third foul within so many more minutes on the floor, when
+    fouls come at a steady rate: 1 - exp(-rate x minutes)."""
+    return 1 - np.exp(-np.asarray(per_40, float) * np.asarray(minutes, float) / 40)
+
+
+def minutes_to(per_40, chance):
+    """The other way round: how many more minutes until the chance is reached."""
+    return float(-np.log(1 - chance) / per_40 * 40)
+
+
 def third_foul_fit(rows):
-    """Cut the fit rows into three equal groups by foul rate and take each
-    group's share with a third foul before halftime. Nothing here may see the
-    test season. Cuts are rounded to one decimal so the page can print them."""
+    """Cut the fit rows into three equal groups by foul rate. Each group gets
+    one number: third fouls per 40 minutes on the floor with two fouls. Time
+    on the bench does not count and neither does time after the third foul, so
+    a starter who came straight out adds only the seconds he played. This is an
+    exponential survival model fitted by maximum likelihood. Nothing here may
+    see the test season. Cuts are rounded to one decimal so the page can print
+    them."""
     cuts = [round(float(rows.rate.quantile(q)), 1) for q in (1 / 3, 2 / 3)]
-    g = rows.groupby(rate_group(rows.rate, cuts)).third_before_half.agg(["mean", "size"])
-    return {
-        "cuts": cuts, "n": int(len(rows)), "baseline_rate": float(rows.third_before_half.mean()),
-        "by_group": [{"group": k, "n": int(g.loc[k, "size"]), "rate": float(g.loc[k, "mean"])} for k in GROUPS],
-    }
-
-
-def third_foul_test(fitted, rows):
-    """Score the fitted group rates on rows of a season they never saw.
-    gap_before: how far the one rate for everyone is from each group's real
-    rate, weighted by group size. gap_after: the same for the group's own
-    fitted rate. Brier: mean squared miss per player, lower is better."""
-    pred = {b["group"]: b["rate"] for b in fitted["by_group"]}
-    base = fitted["baseline_rate"]
-    grp = rate_group(rows.rate, fitted["cuts"])
-    y = rows.third_before_half.to_numpy(float)
-    p = grp.map(pred).to_numpy(float)
-    out, before, after = [], 0.0, 0.0
+    per_40 = lambda r: float(r.third_before_half.sum() / (r.at_risk_secs.sum() / 60) * 40)
+    g = rate_group(rows.rate, cuts)
+    out = {"cuts": cuts, "n": int(len(rows)), "thirds": int(rows.third_before_half.sum()), "floor_minutes": float(rows.at_risk_secs.sum() / 60), "per_40": per_40(rows), "by_group": []}
     for k in GROUPS:
-        yk = y[(grp == k).to_numpy()]
-        n, actual = len(yk), float(yk.mean()) if len(yk) else float("nan")
-        half = 1.645 * (actual * (1 - actual) / n) ** 0.5 if n else float("nan")
-        out.append({"group": k, "n": int(n), "predicted": pred[k], "actual": actual, "actual_lo": actual - half, "actual_hi": actual + half})
-        before += abs(base - actual) * n
-        after += abs(pred[k] - actual) * n
-    return {
-        "n": int(len(y)), "actual_rate": float(y.mean()),
-        "brier_model": float(((p - y) ** 2).mean()), "brier_baseline": float(((base - y) ** 2).mean()),
-        "gap_before": before / len(y), "gap_after": after / len(y), "by_group": out,
-    }
-
-
-CLOCK_BANDS = [("over10", "more than 10 minutes left", 600, 1201), ("5to10", "5 to 10 minutes left", 300, 600), ("under5", "under 5 minutes left", 0, 300)]
-
-
-def clock_band(secs_left):
-    """The band of the half the second foul came in, by seconds left."""
-    out = pd.Series("", index=secs_left.index)
-    for key, _, lo, hi in CLOCK_BANDS:
-        out[(secs_left >= lo) & (secs_left < hi)] = key
+        r = rows[g == k]
+        out["by_group"].append({"group": k, "n": int(len(r)), "thirds": int(r.third_before_half.sum()), "floor_minutes": float(r.at_risk_secs.sum() / 60), "per_40": per_40(r)})
     return out
 
 
-def _cells(rows, cuts):
-    """One row of 0/1 flags per starter: constant, middle, high, 5 to 10, under 5."""
-    g, b = rate_group(rows.rate, cuts), clock_band(rows.secs_left_in_half)
-    X = np.column_stack([np.ones(len(rows)), g == "middle", g == "high", b == "5to10", b == "under5"]).astype(float)
-    return g, b, X
+def kaplan_meier(minutes, third, at, z=1.645):
+    """Real share with a third foul by each number of minutes on the floor. A
+    starter counts until his third foul, or until he came out for good or the
+    half ended. Returns (share, lo, hi, starters still on the floor) for each
+    entry of at, with a 90% range from Greenwood's formula."""
+    t, y = np.asarray(minutes, float), np.asarray(third, bool)
+    times = np.unique(t[y])
+    n = np.array([(t >= u).sum() for u in times], float)
+    d = np.array([((t == u) & y).sum() for u in times], float)
+    out = []
+    for m in at:
+        k = times <= m
+        s = float(np.prod(1 - d[k] / n[k]))
+        se = s * float(np.sum(d[k] / (n[k] * np.maximum(n[k] - d[k], 1)))) ** 0.5
+        out.append((1 - s, max(0.0, 1 - s - z * se), min(1.0, 1 - s + z * se), int((t >= m).sum())))
+    return out
 
 
-def _logit_fit(X, y, steps=50):
-    """Plain logistic regression by Newton steps. No penalty."""
-    w = np.zeros(X.shape[1])
-    for _ in range(steps):
-        p = 1 / (1 + np.exp(-X @ w))
-        # lstsq, not solve: a group or band with no rows leaves its term at zero instead of failing.
-        step = np.linalg.lstsq(X.T @ (X * (p * (1 - p))[:, None]), X.T @ (y - p), rcond=None)[0]
-        w += step
-        if np.abs(step).max() < 1e-10:
-            break
-    return w
-
-
-def third_foul_clock_fit(rows, cuts):
-    """Chance of a third foul before halftime by foul-rate group and by the
-    clock band of the second foul. A logistic fit with one term per group and
-    one per band, so each of the nine cells borrows from the whole fit season
-    instead of standing on its own 200 or so starters. Rows are every starter
-    who was on the floor at all (played_on_with_rate with min_secs=1). Nothing
-    here may see the test season."""
-    g, b, X = _cells(rows, cuts)
-    y = rows.third_before_half.to_numpy(float)
-    w = _logit_fit(X, y)
-    p = 1 / (1 + np.exp(-X @ w))
-    cells = []
-    for k in GROUPS:
-        for key, label, _, _ in CLOCK_BANDS:
-            m = ((g == k) & (b == key)).to_numpy()
-            cells.append({"group": k, "band": key, "label": label, "n": int(m.sum()), "rate": float(p[m][0]) if m.any() else float("nan"),
-                          "counted": float(y[m].mean()) if m.any() else float("nan")})
-    return {
-        "cuts": list(cuts), "coef": [float(v) for v in w], "n": int(len(rows)), "baseline_rate": float(y.mean()),
-        "by_group": [{"group": k, "n": int((g == k).sum()), "rate": float(y[(g == k).to_numpy()].mean())} for k in GROUPS],
-        "cells": cells,
-    }
-
-
-def third_foul_clock_test(fitted, rows):
-    """Score the fitted cells on a season they never saw, next to one rate for
-    everyone and to the group's all-clock rate. gap: how far each prediction is
-    from a cell's real rate, weighted by cell size. Brier: mean squared miss
-    per player, lower is better."""
-    g, b, X = _cells(rows, fitted["cuts"])
-    y = rows.third_before_half.to_numpy(float)
-    p = 1 / (1 + np.exp(-X @ np.array(fitted["coef"])))
-    base = fitted["baseline_rate"]
-    pg = g.map({x["group"]: x["rate"] for x in fitted["by_group"]}).to_numpy(float)
-    cells, gap = [], {"one_rate": 0.0, "group": 0.0, "group_and_clock": 0.0}
-    for c in fitted["cells"]:
-        m = ((g == c["group"]) & (b == c["band"])).to_numpy()
-        n = int(m.sum())
-        actual = float(y[m].mean()) if n else float("nan")
-        half = 1.645 * (actual * (1 - actual) / n) ** 0.5 if n else float("nan")
-        cells.append({"group": c["group"], "band": c["band"], "n": n, "predicted": c["rate"], "actual": actual, "actual_lo": actual - half, "actual_hi": actual + half})
-        if n:
-            gap["one_rate"] += abs(base - actual) * n
-            gap["group"] += abs(pg[m][0] - actual) * n
-            gap["group_and_clock"] += abs(c["rate"] - actual) * n
-    by_group = []
-    for x in fitted["by_group"]:
-        m = (g == x["group"]).to_numpy()
-        by_group.append({"group": x["group"], "n": int(m.sum()), "predicted": x["rate"], "actual": float(y[m].mean()) if m.any() else float("nan")})
-    return {
-        "n": int(len(y)), "actual_rate": float(y.mean()),
-        "brier_one_rate": float(((base - y) ** 2).mean()), "brier_group": float(((pg - y) ** 2).mean()), "brier_group_and_clock": float(((p - y) ** 2).mean()),
-        "gap_one_rate": gap["one_rate"] / len(y), "gap_group": gap["group"] / len(y), "gap_group_and_clock": gap["group_and_clock"] / len(y),
-        "by_group": by_group, "cells": cells,
-    }
+def third_foul_test(fitted, rows):
+    """Score the fitted rates on a season they never saw. For each group and
+    each number of minutes: the fitted chance next to the real share from the
+    Kaplan-Meier curve. gap_group: the average distance between the two,
+    weighted by group size. gap_one_rate: the same for one rate for everyone."""
+    g = rate_group(rows.rate, fitted["cuts"])
+    out, own, one = [], 0.0, 0.0
+    for f in fitted["by_group"]:
+        r = rows[g == f["group"]]
+        real = kaplan_meier(r.at_risk_secs / 60, r.third_before_half, MINUTES)
+        points = [{"minutes": m, "fitted": float(chance_by(f["per_40"], m)), "actual": a, "actual_lo": lo, "actual_hi": hi, "still_on": left}
+                  for m, (a, lo, hi, left) in zip(MINUTES, real)]
+        own += len(r) * float(np.mean([abs(p["fitted"] - p["actual"]) for p in points]))
+        one += len(r) * float(np.mean([abs(float(chance_by(fitted["per_40"], p["minutes"])) - p["actual"]) for p in points]))
+        out.append({"group": f["group"], "n": int(len(r)), "per_40": float(r.third_before_half.sum() / (r.at_risk_secs.sum() / 60) * 40), "points": points})
+    return {"n": int(len(rows)), "thirds": int(rows.third_before_half.sum()), "gap_group": own / len(rows), "gap_one_rate": one / len(rows), "by_group": out}

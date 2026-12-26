@@ -81,9 +81,8 @@ b, strong { font-weight: 800; }
 .horn:active { transform: scale(0.95); }
 .horn:focus-visible { outline: 5px solid var(--ink); box-shadow: 0 0 0 9px var(--paper), 0 0 0 12px var(--ink); }
 .cue { position: absolute; left: calc(50% + 64px); bottom: 28px; font: 800 15px/1 var(--text); letter-spacing: 0.08em; text-transform: uppercase; white-space: nowrap; }
-.tag, .seat { position: absolute; bottom: 7px; font: 800 14px/1.1 var(--text); letter-spacing: 0.08em; text-transform: uppercase; }
+.tag { position: absolute; bottom: 7px; font: 800 14px/1.1 var(--text); letter-spacing: 0.08em; text-transform: uppercase; }
 .tag { left: 12px; white-space: nowrap; }
-.seat { right: 12px; white-space: nowrap; }
 .tray { position: relative; background: var(--ink); cursor: pointer; }
 /* After the horn the emptied tray carries the result, lettered on its floor. The few lamps left roll over it. */
 .back { position: absolute; left: 12px; top: 12px; margin: 0; max-width: 46%; color: var(--paper); font: 800 17px/1.15 var(--text); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -118,7 +117,7 @@ b, strong { font-weight: 800; }
 .arw.r { transform: scaleX(-1); }
 .arw[data-lit="true"] { border-right-color: var(--cream); }
 .arw[data-lit="true"]::after { border-right-color: var(--cream); }
-.prompt > .cap { margin: 0 0 6px; }
+.prompt > .cap, .verdict > .cap { margin: 0 0 6px; }
 .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pick label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .pick label .cap { font-size: 14px; }
@@ -149,7 +148,8 @@ table { border-collapse: collapse; width: 100%; margin: 4px 0 16px; }
 th { text-align: left; vertical-align: bottom; padding: 0 10px 8px 0; border-bottom: 3px solid var(--ink); }
 td { vertical-align: top; padding: 10px 10px 10px 0; border-bottom: 1px solid var(--ink); font-size: 16px; line-height: 1.3; }
 td .n { font-size: 24px; }
-td .rng { display: block; font-size: 14px; margin-top: 3px; }
+td .rng, th .rng { display: block; font-size: 14px; margin-top: 3px; }
+th .rng { font-weight: 600; letter-spacing: 0; text-transform: none; }
 tr.sum td { border-top: 3px solid var(--ink); }
 .pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-bottom: 16px; }
 .pair div { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
@@ -161,7 +161,6 @@ tr.sum td { border-top: 3px solid var(--ink); }
   body { font-size: 20px; }
   .sub { font-size: 20px; margin-top: 8px; }
   .key { padding: 0 28px 8px; font-size: 15px; }
-  .seat { right: 28px; }
   .under { padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 6px); }
   .clock .cl { display: inline; margin: 0 0 0 4px; }
   .tag { left: 28px; }

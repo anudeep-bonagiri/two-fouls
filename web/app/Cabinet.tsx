@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } fr
 import { Scene, type ChairPose } from "./scene";
 import { horn, tick, HORN_MS } from "./horn";
 
-export type Minute = { minute: number; share: number; n: number };
+export type Minute = { minute: number; share: number; n: number; fewer: number };
 // How the board gets to its next state: the opening fall, the horn, a drag of the clock, or one player's hundred halves.
 export type Move = "intro" | "horn" | "scrub" | "player";
 const GAP = 8;
@@ -24,7 +24,7 @@ function Count({ store, first }: { store: ReturnType<typeof useCount>; first: nu
 
 type Props = {
   data: Minute[]; minute: number; mode: "bench" | "player"; mask: Uint8Array; move: React.RefObject<Move>;
-  chair: ChairPose; lit: number; dark: number; after: number; before: number; name: string; clock: [string, string]; line: React.ReactNode; sub: React.ReactNode;
+  chair: ChairPose; lit: number; dark: number; after: number; before: number; name: string; mins: number; clock: [string, string]; line: React.ReactNode; sub: React.ReactNode;
   sound: boolean; onSound: () => void; onHorn: () => void; onMinute: (m: number) => void; onMethods: () => void;
 };
 
@@ -90,7 +90,7 @@ export default function Cabinet(p: Props) {
               ? p.minute === 20
                 ? <>Two fouls: <span className="n">{100 - p.before}</span> in <span className="n">100</span> sat. Now <span className="n">{p.after}</span> play.</>
                 : <>Two fouls: <span className="n">{half === 1 ? p.dark : p.lit}</span> in <span className="n">100</span> {half === 1 ? "are sitting." : "play."}</>
-              : <><span className="who">{p.name}</span> plays on: <Count store={store} first={dark0} /> in <span className="n">100</span> get a third foul.</>}
+              : <><span className="who">{p.name},</span> {p.mins} more minutes: <Count store={store} first={dark0} /> in <span className="n">100</span> get a third foul.</>}
             <span className="sr">{` ${p.before}%, then ${p.after}%.`}</span>
           </h1>
           {p.sub && <p className="sub"><span>{p.sub}</span></p>}
@@ -106,7 +106,7 @@ export default function Cabinet(p: Props) {
         <span><i />{bench ? "Sitting" : "Third foul"}</span>
       </p>
 
-      <div ref={field} className="field" role="img" aria-label={bench ? `${p.lit} of 100 lamps lit. ${big} left in the ${nth} half.` : `100 starters with a foul rate like ${p.name}, playing on. ${p.dark} dark lamps are a third foul before halftime.`}>
+      <div ref={field} className="field" role="img" aria-label={bench ? `${p.lit} of 100 lamps lit. ${big} left in the ${nth} half.` : `100 starters with a foul rate like ${p.name}, playing ${p.mins} more minutes. ${p.dark} dark lamps are a third foul before halftime.`}>
         {Array.from({ length: 100 }, (_, i) => <i key={i} data-testid="lamp" data-on="true" suppressHydrationWarning />)}
       </div>
 
@@ -117,7 +117,6 @@ export default function Cabinet(p: Props) {
         <button ref={key} className="horn" onClick={press} aria-label={bench && half === 1 ? "Horn. Ends the first half." : bench ? "Horn. Loads one player." : "Horn. Drops the lamps again."}>{bench && half === 1 ? <span className="two">Halftime<br />horn</span> : <span>Horn</span>}</button>
         {/* One fallen lamp in the tray per dark socket, so the tray says its own count. */}
         {bench && <span className="tag">{`Bench: ${p.dark}`}</span>}
-        <span className="seat">Chair six</span>
         <span className="cue" aria-hidden="true">{bench && half === 1 ? "Press" : bench ? "Press again" : "Run it again"}</span>
       </div>
       <div ref={tray} className="tray">
