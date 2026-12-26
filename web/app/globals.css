@@ -121,7 +121,7 @@ b, strong { font-weight: 800; }
 .pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .pick label { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .pick label .cap { font-size: 14px; }
-.pick select { font: 800 17px/1.2 var(--text); color: var(--paper); background: var(--ink); border: 0; border-radius: 4px; padding: 0 8px; height: 44px; width: 100%; min-width: 0; text-overflow: ellipsis; }
+.pick select { font: 800 17px/1.2 var(--text); color: var(--paper); background: var(--ink); border: 0; border-right: 8px solid transparent; border-radius: 4px; padding: 0 4px 0 8px; height: 44px; width: 100%; min-width: 0; text-overflow: ellipsis; }
 
 .desk h2 { font: 800 21px/1.15 var(--text); text-transform: uppercase; margin-bottom: 10px; }
 .chance, .worth { padding-top: 14px; }

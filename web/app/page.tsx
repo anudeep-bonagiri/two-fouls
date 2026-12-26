@@ -127,6 +127,7 @@ export default function Page() {
   // The board: the bench at one minute of the game, or 100 starters from one player's foul-rate group.
   const lit = share(minute);
   const fouls = in100(at.fitted);
+  const everyone = in100(1 - Math.exp((-tf.fit.per_40 * mins) / 40));
   const seed = `${season} ${team} ${player[0]} ${roll}`;
   const mask = useMemo(() => (mode === "bench" ? darkMask(BENCH, 100 - lit) : darkMask(shuffled(seed), fouls)), [mode, lit, fouls, seed]);
   const chair: ChairPose = mode === "bench" ? (minute < 20 ? "open" : "shut") : hi < 0 ? "towel" : lo > 0 ? "shut" : "rock";
@@ -148,6 +149,7 @@ export default function Page() {
   const toPlayer = () => {
     move.current = "player";
     setMode("player");
+    setMinute(19); // his second foul is a first half foul, so the clock strip goes back before halftime
     // The cabinet makes room for the scorer's table, so the board and the picker share one screen.
     requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }));
   };
@@ -169,12 +171,12 @@ export default function Page() {
         sound={sound} onSound={() => setSound((s) => !s)} onHorn={onHorn} onMinute={onMinute} onMethods={openMethods}
         sub={mode === "player"
           ? (isCard ? <>Example: {c.team} vs {c.opponent}, {clock(c.secs_left_in_half)} left in the half. Pick your own player below.</> : note ? <>{note}</> : null)
-          : <><b>{`Sit or play? By halftime, ${call[0].toLowerCase()}${call.slice(1)}.`}</b>{`Men’s college basketball. ${num(of.clean)} starters, ${of.seasons.map(yr).join(" and ")}.`}</>}
+          : <><b>{`Sit or play? By halftime, ${call[0].toLowerCase()}${call.slice(1)}.`}</b>{`Men’s college basketball. ${num(of.clean)} two-foul starters, ${of.seasons.map(yr).join(" and ")}.`}</>}
         line={mode === "player"
-          ? <>Each lamp is a starter with a foul rate like his. Dark is a third foul before halftime.</>
+          ? <>Each lamp is a starter with a foul rate like his. For all starters it is <b>{everyone}</b> in 100.</>
           : minute < 20
             ? <>Starters with fewer fouls: <b>{100 - fewer(minute)}</b> in 100 are off.</>
-            : <>Starters with fewer fouls: <b>{100 - fewer(minute)}</b> in 100 are off. Nobody loses a foul at halftime.</>}
+            : <>Starters with fewer fouls: <b>{100 - fewer(minute)}</b> in 100 are off. The fouls did not go away.</>}
       />
 
       <section className="desk" id="points">
