@@ -4,7 +4,7 @@ Most starters with two fouls sit just before halftime. Almost all are back just 
 
 Live page: https://anudeepb.tech/hackathon/aqx
 
-![The board one minute before halftime: 25 of 100 lamps lit, 75 dark and in the bench tray](docs/media/page.png)
+![Two boards of 100 lamps. One minute before halftime 75 in 100 two-foul starters sit. When the second half starts, 4 do.](docs/media/halftime.png)
 
 It is for men's college basketball coaches. Pick a team, a player and how many more minutes he would play before halftime. It gives the chance he picks up a third foul, and how many minutes it takes to reach 1 in 5.
 
@@ -38,6 +38,8 @@ The page is then in `web/out`. To look at it: `npx next dev` in `web`, then http
 - `.venv/bin/python -I twofouls/build.py data/raw web/data/model.json` builds every number the site shows.
 
 ## What the page shows
+
+![The board one minute before halftime: 25 of 100 lamps lit, 75 dark and in the bench tray](docs/media/page.png)
 
 1. The bench board: the share of two-foul starters on the floor at each minute mark. At 1:00 left in the first half it is 25%. At the start of the second half it is 96%. Starters with fewer fouls, counted at the same marks in the same games, are at 75% and 96%.
 2. One sentence on points: what playing a two-foul starter on is worth by halftime, 2015 to 2025, with its range and one call word. Today the call is "Too close to call". It is one answer for all starters, not for the player picked. Next to it, how far the model misses the halftime margin on 2026, with and without the play-on term.
