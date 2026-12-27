@@ -21,8 +21,8 @@ Most coaches sit him anyway, until the horn:
 No key and no data download. The numbers the page shows are already in `web/data`. You need [uv](https://docs.astral.sh/uv/) and Node 20 or newer.
 
 ```sh
-uv venv .venv
-uv pip install --python .venv/bin/python pandas pyarrow numpy pytest
+python3 -m venv .venv
+.venv/bin/pip install pandas pyarrow numpy pytest
 .venv/bin/python -I -m pytest -q tests
 cd web
 npm ci
